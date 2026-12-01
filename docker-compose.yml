@@ -20,7 +20,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    build: ./infra/compose/local/minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: senzio

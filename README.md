@@ -48,11 +48,11 @@ Sur Arch Linux, démarrer le moteur local avec `sudo systemctl start docker.serv
 
 ### Lancer l’environnement de développement
 
-Démarrer Docker, puis démarrer les services depuis la racine du dépôt.
+Démarrer Docker, puis démarrer les services depuis la racine du dépôt. Compose construit l’image de MinIO à partir de la version source épinglée dans son [Dockerfile](infra/compose/local/minio/Dockerfile).
 
 ```bash
 # Services de dev (PostgreSQL + MinIO)
-docker compose up -d
+docker compose up -d --build
 ```
 
 Ouvrir un terminal par application, depuis la racine du dépôt.
