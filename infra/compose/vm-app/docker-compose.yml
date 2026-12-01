@@ -1,6 +1,6 @@
 # VM A - Application (e2-standard-2, 10.10.0.10, IP publique APP)
 # Images tirées d'Artifact Registry et déployées par digest (voir .env.example).
-name: chatisen-app
+name: senzio-app
 
 services:
   traefik:

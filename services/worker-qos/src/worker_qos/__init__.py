@@ -1,4 +1,4 @@
-"""ChatISEN - Worker Python QoS.
+"""Senzio - Worker Python QoS.
 
 Analyse la qualité de service des appels (métriques WebRTC / TURN) hors du
 processus Node.js principal.
