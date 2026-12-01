@@ -1,11 +1,11 @@
-# Architecture ChatISEN - GCP, monolithe modulaire
+# Architecture Senzio - GCP, monolithe modulaire
 
-Schéma de référence : [chatisen-gcp-monolithe-modulaire.drawio](chatisen-gcp-monolithe-modulaire.drawio)
+Schéma de référence : [senzio-gcp-monolithe-modulaire.drawio](senzio-gcp-monolithe-modulaire.drawio)
 (à ouvrir avec [draw.io](https://app.diagrams.net/) ou l'extension VS Code *Draw.io Integration*).
 
 ## Vue d'ensemble
 
-- **Région** : Paris `europe-west9-a`, VPC `chatisen-vpc`, sous-réseau `10.10.0.0/24`.
+- **Région** : Paris `europe-west9-a`, VPC `senzio-vpc`, sous-réseau `10.10.0.0/24`.
 - **VM A - Application** (`e2-standard-2`, `10.10.0.10`) en Docker Compose :
   Traefik (HTTPS/WSS, ACME) → Nginx (frontend Preact) et backend Node.js (Fastify + Socket.IO),
   Cloud SQL Auth Proxy, Prometheus / Grafana / Loki, worker Python QoS.

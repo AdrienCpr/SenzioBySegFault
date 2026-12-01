@@ -1,4 +1,4 @@
-# Contribuer à ChatISEN
+# Contribuer à Senzio
 
 ## Branches
 

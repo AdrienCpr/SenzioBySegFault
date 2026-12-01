@@ -1,7 +1,7 @@
 [project]
-name = "chatisen-worker-qos"
+name = "senzio-worker-qos"
 version = "0.1.0"
-description = "ChatISEN - Worker Python QoS"
+description = "Senzio - Worker Python QoS"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
