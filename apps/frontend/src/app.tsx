@@ -1,104 +1,76 @@
-import { useState } from 'preact/hooks'
-import heroImg from './assets/hero.png'
-import preactLogo from './assets/preact.svg'
-import viteLogo from './assets/vite.svg'
+import { useAuth } from './auth/useAuth.ts'
+import { isAuthConfigured } from './auth/msal.ts'
 import './app.css'
 
+function MicrosoftLogo() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
+  )
+}
+
 export function App() {
-  const [count, setCount] = useState(0)
+  const { ready, account, error, login, logout } = useAuth()
+
+  if (!ready) {
+    return (
+      <main class="shell">
+        <div class="spinner" role="status" aria-label="Chargement" />
+      </main>
+    )
+  }
+
+  if (account) {
+    const initials = (account.name ?? account.username)
+      .split(/[\s@.]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s) => s[0]!.toUpperCase())
+      .join('')
+
+    return (
+      <main class="shell">
+        <section class="card">
+          <div class="avatar" aria-hidden="true">{initials}</div>
+          <h1>Bonjour {account.name?.split(' ')[0] ?? ''} 👋</h1>
+          <p class="muted">Vous êtes connecté en tant que</p>
+          <p class="email">{account.username}</p>
+          <button type="button" class="btn btn-secondary" onClick={logout}>
+            Se déconnecter
+          </button>
+        </section>
+      </main>
+    )
+  }
 
   return (
-    <>
-      <section id="center">
-        <div class="hero">
-          <img src={heroImg} class="base" width="170" height="179" alt="" />
-          <img src={preactLogo} class="framework" alt="Preact logo" />
-          <img src={viteLogo} class="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/app.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          class="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
+    <main class="shell">
+      <section class="card">
+        <div class="brand">Senzio</div>
+        <h1>Bienvenue</h1>
+        <p class="muted">Connectez-vous avec votre compte Microsoft pour accéder à l'application.</p>
+
+        <button type="button" class="btn btn-ms" onClick={login} disabled={!isAuthConfigured}>
+          <MicrosoftLogo />
+          Se connecter avec Microsoft
         </button>
+
+        {!isAuthConfigured && (
+          <p class="alert" role="alert">
+            Configuration manquante : renseignez <code>VITE_AZURE_CLIENT_ID</code> et{' '}
+            <code>VITE_AZURE_TENANT_ID</code> dans <code>.env</code>.
+          </p>
+        )}
+        {error && (
+          <p class="alert" role="alert">
+            {error}
+          </p>
+        )}
       </section>
-
-      <div class="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg class="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img class="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://preactjs.com/" target="_blank">
-                <img class="button-icon" src={preactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg class="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg class="button-icon" role="presentation" aria-hidden="true">
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div class="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    </main>
   )
 }
