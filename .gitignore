@@ -26,6 +26,7 @@ venv/
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
+.idea/*
 
 # Tests / outils
 .pytest_cache/
