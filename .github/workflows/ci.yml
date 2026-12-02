@@ -164,12 +164,23 @@ jobs:
           "${compose[@]}" up -d --wait --wait-timeout 60 postgres
           "${compose[@]}" exec -T postgres psql "$database_url" -v ON_ERROR_STOP=1 -Atc 'SELECT 1'
 
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  trivy:
+    name: Trivy
+    uses: ./.github/workflows/trivy.yml
+
   # Job unique à rendre obligatoire dans les règles de branche :
   # il échoue si un job a échoué ou a été annulé, et passe si les jobs ont réussi ou ont été ignorés.
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, frontend, backend, worker, setup, infra]
+    needs: [changes, frontend, backend, worker, setup, infra, codeql, trivy]
     runs-on: ubuntu-latest
     steps:
       - name: Vérifier le résultat des jobs
