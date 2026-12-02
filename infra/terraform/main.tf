@@ -1,4 +1,4 @@
-# ChatISEN - Infrastructure GCP (monolithe modulaire)
+# Senzio - Infrastructure GCP (monolithe modulaire)
 # Voir docs/architecture/ pour le schéma de référence.
 #
 # Ressources à provisionner (tickets INFRA suivants) :

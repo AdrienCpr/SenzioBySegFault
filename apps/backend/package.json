@@ -1,8 +1,8 @@
 {
-  "name": "@chatisen/backend",
+  "name": "@senzio/backend",
   "version": "0.1.0",
   "private": true,
-  "description": "ChatISEN - backend Node.js (monolithe modulaire Fastify + Socket.IO)",
+  "description": "Senzio - backend Node.js (monolithe modulaire Fastify + Socket.IO)",
   "type": "module",
   "main": "dist/index.js",
   "engines": {
