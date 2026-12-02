@@ -5,9 +5,6 @@ dist/
 .env.*
 !.env.example
 
-# Docker Compose local
-/docker-compose.override.yml
-
 # Python
 __pycache__/
 *.py[cod]

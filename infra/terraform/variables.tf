@@ -16,7 +16,7 @@ variable "zone" {
 }
 
 variable "subnet_cidr" {
-  description = "Plage du sous-réseau senzio-vpc"
+  description = "Plage du sous-réseau chatisen-vpc"
   type        = string
   default     = "10.10.0.0/24"
 }

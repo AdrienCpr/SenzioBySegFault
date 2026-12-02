@@ -11,7 +11,7 @@ terraform {
   # L'état est stocké dans un bucket GCS privé, distinct du bucket des fichiers.
   # Décommenter une fois le bucket créé (voir README).
   # backend "gcs" {
-  #   bucket = "senzio-tfstate"
+  #   bucket = "chatisen-tfstate"
   #   prefix = "env/prod"
   # }
 }
