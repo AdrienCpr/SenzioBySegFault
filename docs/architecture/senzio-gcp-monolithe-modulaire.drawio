@@ -7,7 +7,7 @@
         <mxCell id="cover-icon" parent="1" vertex="1" value="" style="aspect=fixed;connectable=0;pointerEvents=0;shape=mxgraph.gcp2.google_cloud_platform;fillColor=#4285f4;strokeColor=#4285f4;">
           <mxGeometry as="geometry" x="57" y="44" width="70" height="63" />
         </mxCell>
-        <mxCell id="cover-title" parent="1" vertex="1" value="ChatISEN — Architecture GCP · Monolithe modulaire" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=46;fontStyle=1;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;">
+        <mxCell id="cover-title" parent="1" vertex="1" value="Senzio — Architecture GCP · Monolithe modulaire" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=46;fontStyle=1;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;">
           <mxGeometry as="geometry" x="145" y="30" width="3230" height="70" />
         </mxCell>
         <mxCell id="cover-caption" parent="1" vertex="1" value="Deux VM Docker Compose · PostgreSQL privé · Accès utilisateurs et opérations sur le même schéma" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=24;fontStyle=0;fontColor=#475569;spacing=0;align=left;verticalAlign=middle;">
@@ -37,13 +37,13 @@
         <mxCell id="actor-admin-icon" parent="1" vertex="1" value="" style="aspect=fixed;connectable=0;pointerEvents=0;shape=image;imageAspect=1;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzQzNmE5IiBzdHJva2Utd2lkdGg9IjIuMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgMyAyNyA4djhjMCA3LTUgMTEtMTEgMTRDMTAgMjcgNSAyMyA1IDE2Vjh6Ii8+PHBhdGggZD0ibTExIDE2IDQgNCA2LTciLz48L3N2Zz4=;">
           <mxGeometry as="geometry" x="2396" y="193" width="40" height="40" />
         </mxCell>
-        <mxCell id="actor-admin-text" parent="1" vertex="1" value="&lt;b&gt;Admin&lt;/b&gt;&lt;br&gt;Administration des rôles ChatISEN et des accès GCP&lt;br&gt;Interface d’administration, IAM et IAP selon les habilitations" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=20;fontStyle=0;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;">
+        <mxCell id="actor-admin-text" parent="1" vertex="1" value="&lt;b&gt;Admin&lt;/b&gt;&lt;br&gt;Administration des rôles Senzio et des accès GCP&lt;br&gt;Interface d’administration, IAM et IAP selon les habilitations" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=20;fontStyle=0;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;">
           <mxGeometry as="geometry" x="2450" y="183" width="974" height="135" />
         </mxCell>
         <mxCell id="vpc" parent="1" vertex="1" value="" style="rounded=1;absoluteArcSize=1;arcSize=25;fillColor=#eff5fe;strokeColor=#a8c4e9;strokeWidth=2;dashed=0;html=1;">
           <mxGeometry as="geometry" x="784" y="396" width="1870" height="1377" />
         </mxCell>
-        <mxCell id="vpc-title" parent="1" vertex="1" value="VPC chatisen-vpc · Sous-réseau 10.10.0.0/24 · Paris europe-west9-a" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=22;fontStyle=1;fontColor=#1d5cb5;spacing=0;align=left;verticalAlign=middle;">
+        <mxCell id="vpc-title" parent="1" vertex="1" value="VPC senzio-vpc · Sous-réseau 10.10.0.0/24 · Paris europe-west9-a" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=22;fontStyle=1;fontColor=#1d5cb5;spacing=0;align=left;verticalAlign=middle;">
           <mxGeometry as="geometry" x="813" y="402" width="1690" height="35" />
         </mxCell>
         <mxCell id="services" parent="1" vertex="1" value="" style="rounded=1;absoluteArcSize=1;arcSize=25;fillColor=#f7f9fc;strokeColor=#c6d1df;strokeWidth=2;dashed=0;html=1;">
@@ -97,7 +97,7 @@
         <mxCell id="client-icon" parent="1" vertex="1" value="" style="aspect=fixed;connectable=0;pointerEvents=0;shape=image;imageAspect=1;image=data:image/svg+xml,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMTcyNjNEIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHJlY3QgeD0iMyIgeT0iNSIgd2lkdGg9IjI2IiBoZWlnaHQ9IjE5IiByeD0iMyIvPjxwYXRoIGQ9Ik00IDEwaDI0TTExIDI4aDEwbS01LTR2NCIvPjwvc3ZnPg==;">
           <mxGeometry as="geometry" x="76" y="513" width="40" height="40" />
         </mxCell>
-        <mxCell id="client-text" parent="1" vertex="1" value="&lt;b&gt;Navigateurs ChatISEN&lt;/b&gt;&lt;br&gt;Preact, Vite et WebRTC · chat, appels et fichiers" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=20;fontStyle=0;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;">
+        <mxCell id="client-text" parent="1" vertex="1" value="&lt;b&gt;Navigateurs Senzio&lt;/b&gt;&lt;br&gt;Preact, Vite et WebRTC · chat, appels et fichiers" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=20;fontStyle=0;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;">
           <mxGeometry as="geometry" x="130" y="503" width="434" height="87" />
         </mxCell>
         <mxCell id="client-badge-user" parent="1" vertex="1" value="" style="rounded=1;absoluteArcSize=1;arcSize=10;fillColor=#ffffff;strokeColor=#a8c4e9;strokeWidth=2;dashed=0;html=1;">

@@ -1,4 +1,4 @@
-# ChatISEN
+# Senzio
 
 Messagerie temps réel pour les étudiants de l'ISEN : salons, fichiers, appels audio/vidéo (WebRTC),
 connexion SSO Entra ID. Hébergée sur GCP selon une architecture **monolithe modulaire**
