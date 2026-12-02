@@ -1,11 +1,11 @@
 # Environnement de développement local.
-#   docker compose up -d              -> PostgreSQL + MinIO (remplace Cloud SQL / Cloud Storage)
+#   docker compose up -d --build      -> PostgreSQL + MinIO (remplace Cloud SQL / Cloud Storage)
 #   docker compose --profile app up   -> + backend, frontend et worker QoS buildés localement
 name: senzio-dev
 
 services:
   postgres:
-    image: postgres:17-alpine
+    build: ./infra/compose/local/postgres
     environment:
       POSTGRES_USER: senzio
       POSTGRES_PASSWORD: senzio
@@ -20,7 +20,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    build: ./infra/compose/local/minio
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: senzio

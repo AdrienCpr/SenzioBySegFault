@@ -156,20 +156,33 @@ jobs:
           for vm in vm-app vm-turn; do
             docker compose -f infra/compose/$vm/docker-compose.yml --env-file infra/compose/$vm/.env.example config -q
           done
-      - name: Tester la connexion PostgreSQL du backend local
+      - name: Tester PostgreSQL et MinIO en local
         run: |
-          compose=(docker compose -p senzio-ci-postgres --profile app)
+          compose=(docker compose -p senzio-ci-local --profile app)
           trap '"${compose[@]}" down -v' EXIT
           database_url=$("${compose[@]}" config --format json | jq -er '.services.backend.environment.DATABASE_URL')
-          "${compose[@]}" up -d --wait --wait-timeout 60 postgres
+          "${compose[@]}" up -d --build --wait --wait-timeout 60 postgres minio
           "${compose[@]}" exec -T postgres psql "$database_url" -v ON_ERROR_STOP=1 -Atc 'SELECT 1'
+          curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 2 \
+            http://127.0.0.1:9000/minio/health/live
+
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  trivy:
+    name: Trivy
+    uses: ./.github/workflows/trivy.yml
 
   # Job unique à rendre obligatoire dans les règles de branche :
   # il échoue si un job a échoué ou a été annulé, et passe si les jobs ont réussi ou ont été ignorés.
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, frontend, backend, worker, setup, infra]
+    needs: [changes, frontend, backend, worker, setup, infra, codeql, trivy]
     runs-on: ubuntu-latest
     steps:
       - name: Vérifier le résultat des jobs

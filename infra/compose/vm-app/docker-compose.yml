@@ -4,7 +4,7 @@ name: senzio-app
 
 services:
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.8.0
     restart: unless-stopped
     command:
       - --providers.docker=true
@@ -50,7 +50,7 @@ services:
     networks: [edge, private]
 
   cloudsql-proxy:
-    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.3
+    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1
     restart: unless-stopped
     command:
       - --address=0.0.0.0
@@ -68,17 +68,17 @@ services:
 
   # --- Observabilité (accès opérations uniquement, via tunnel IAP) ---
   prometheus:
-    image: prom/prometheus:v3.2.1
+    image: prom/prometheus:v3.16.0
     restart: unless-stopped
     networks: [private]
 
   loki:
-    image: grafana/loki:3.4.2
+    image: grafana/loki:3.7.11
     restart: unless-stopped
     networks: [private]
 
   grafana:
-    image: grafana/grafana:11.5.2
+    image: grafana/grafana:12.4.16
     restart: unless-stopped
     ports:
       - "127.0.0.1:3001:3000" # non exposé publiquement, accès par tunnel IAP
