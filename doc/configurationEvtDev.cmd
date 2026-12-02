@@ -1,20 +1,20 @@
 : <<'WINDOWS_BATCH'
 @echo off
 setlocal DisableDelayedExpansion
-set "CHATISEN_SETUP_FILE=%~f0"
-set "CHATISEN_SETUP_SKIP_WORKER="
+set "SENZIO_SETUP_FILE=%~f0"
+set "SENZIO_SETUP_SKIP_WORKER="
 if not "%~2"=="" goto usage_error
 if "%~1"=="--help" goto usage
-if "%~1"=="--sans-ia" set "CHATISEN_SETUP_SKIP_WORKER=1"
-if not "%~1"=="" if not defined CHATISEN_SETUP_SKIP_WORKER goto usage_error
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "$ErrorActionPreference = 'Stop'; $source = [IO.File]::ReadAllText($env:CHATISEN_SETUP_FILE); $code = [regex]::Match($source, '(?ms)^# BEGIN WINDOWS POWERSHELL\r?\n(.*?)^# END WINDOWS POWERSHELL\r?$'); if (-not $code.Success) { throw 'Bloc Windows introuvable.' }; & ([scriptblock]::Create($code.Groups[1].Value))"
+if "%~1"=="--sans-ia" set "SENZIO_SETUP_SKIP_WORKER=1"
+if not "%~1"=="" if not defined SENZIO_SETUP_SKIP_WORKER goto usage_error
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -Command "$ErrorActionPreference = 'Stop'; $source = [IO.File]::ReadAllText($env:SENZIO_SETUP_FILE); $code = [regex]::Match($source, '(?ms)^# BEGIN WINDOWS POWERSHELL\r?\n(.*?)^# END WINDOWS POWERSHELL\r?$'); if (-not $code.Success) { throw 'Bloc Windows introuvable.' }; & ([scriptblock]::Create($code.Groups[1].Value))"
 exit /b %ERRORLEVEL%
 :usage_error
 echo Argument inconnu. Utiliser --help.
 exit /b 2
 :usage
 echo Usage : %~nx0 [--sans-ia]
-echo Installer les dependances dans le depot ChatISEN.
+echo Installer les dependances dans le depot Senzio.
 exit /b 0
 WINDOWS_BATCH
 
@@ -24,7 +24,7 @@ set -euo pipefail
 fail() { printf 'Erreur : %s\n' "$*" >&2; exit 1; }
 
 case "${1:-}" in
-  --help) printf 'Usage : bash %s [--sans-ia]\nInstaller les dependances dans le depot ChatISEN.\n' "${0##*/}"; exit 0 ;;
+  --help) printf 'Usage : bash %s [--sans-ia]\nInstaller les dependances dans le depot Senzio.\n' "${0##*/}"; exit 0 ;;
   ''|--sans-ia) (( $# <= 1 )) || fail 'Utiliser --help.' ;;
   *) fail 'Argument inconnu. Utiliser --help.' ;;
 esac
@@ -40,13 +40,13 @@ backend="$project_dir/apps/backend"
 frontend="$project_dir/apps/frontend"
 worker="$project_dir/services/worker-qos"
 [[ -f $backend/package-lock.json && -f $frontend/package-lock.json ]] ||
-  fail 'Placer ce script a la racine du depot ChatISEN ou dans son dossier doc.'
+  fail 'Placer ce script a la racine du depot Senzio ou dans son dossier doc.'
 if [[ ${1:-} != --sans-ia && ! -f $worker/requirements-dev.txt ]]; then
   fail 'Fichier requirements-dev.txt du worker QoS introuvable.'
 fi
 
 user_bin="$HOME/.local/bin"
-node_dir="${XDG_DATA_HOME:-$HOME/.local/share}/chatisen/node24"
+node_dir="${XDG_DATA_HOME:-$HOME/.local/share}/senzio/node24"
 export PATH="$user_bin:$PATH"
 scratch=$(mktemp -d)
 trap 'rm -f -- "$scratch"/*; rmdir -- "$scratch"' EXIT
@@ -121,7 +121,7 @@ if ! node_ready; then
     done
   fi
   node_ready || fail 'Node.js ou npm indisponible apres installation.'
-  printf 'Node.js ChatISEN : %s/bin (ajouter %s au PATH si necessaire).\n' "$node_dir" "$user_bin"
+  printf 'Node.js Senzio : %s/bin (ajouter %s au PATH si necessaire).\n' "$node_dir" "$user_bin"
 fi
 
 printf 'Installation des dependances npm...\n'
@@ -154,9 +154,9 @@ exit 0
 
 : <<'POWERSHELL_PAYLOAD'
 # BEGIN WINDOWS POWERSHELL
-$scriptDir = Split-Path -Parent $env:CHATISEN_SETUP_FILE
-$skipWorker = $env:CHATISEN_SETUP_SKIP_WORKER -eq '1'
-$nodeDir = Join-Path $env:LOCALAPPDATA 'ChatISEN\node24'
+$scriptDir = Split-Path -Parent $env:SENZIO_SETUP_FILE
+$skipWorker = $env:SENZIO_SETUP_SKIP_WORKER -eq '1'
+$nodeDir = Join-Path $env:LOCALAPPDATA 'Senzio\node24'
 
 function Invoke-Checked {
   param([string] $Program, [string[]] $Arguments)
@@ -215,7 +215,7 @@ function Set-UpNode {
     $entry = [regex]::Match($hashes, "(?m)^([0-9a-f]{64})\s+(node-v24\.\d+\.\d+-win-$arch\.zip)\s*$")
     if (-not $entry.Success) { throw 'Archive Node.js 24 introuvable.' }
     $archiveName = $entry.Groups[2].Value
-    $temp = Join-Path ([IO.Path]::GetTempPath()) ("chatisen-node-" + [guid]::NewGuid())
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ("senzio-node-" + [guid]::NewGuid())
     [IO.Directory]::CreateDirectory($temp) | Out-Null
     try {
       $archive = Join-Path $temp $archiveName
@@ -238,7 +238,7 @@ function Set-UpNode {
     $newPath = (@($nodeDir) + @($userPath -split ';') | Where-Object { $_ }) -join ';'
     [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
   }
-  Write-Host "Node.js ChatISEN : $nodeDir (ouvrir un nouveau terminal apres installation)."
+  Write-Host "Node.js Senzio : $nodeDir (ouvrir un nouveau terminal apres installation)."
 }
 
 try {
@@ -253,7 +253,7 @@ try {
   $requirements = Join-Path $worker 'requirements-dev.txt'
   foreach ($app in @($frontend, $backend)) {
     if (-not (Test-Path -LiteralPath (Join-Path $app 'package-lock.json') -PathType Leaf)) {
-      throw 'Placer ce script a la racine du depot ChatISEN ou dans son dossier doc.'
+      throw 'Placer ce script a la racine du depot Senzio ou dans son dossier doc.'
     }
   }
   if (-not $skipWorker -and -not (Test-Path -LiteralPath $requirements -PathType Leaf)) {
