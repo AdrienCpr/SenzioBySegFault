@@ -206,6 +206,9 @@ describe.skipIf(!url)('schéma PostgreSQL (DB-01)', () => {
     await ok(joindre, [alice, msg, 'valide', new Date()]);
     await refusee('fichiers_message_fkey', joindre, [bob, msg, 'valide', new Date()]);
     await refusee('fichiers_piece_jointe_check', joindre, [alice, msg, 'en_attente', null]);
+    // Retirée : acceptée seulement si elle avait été validée avant.
+    await ok(joindre, [alice, msg, 'retire', new Date()]);
+    await refusee('fichiers_piece_jointe_check', joindre, [alice, msg, 'retire', null]);
   });
 
   it("n'accepte comme avatar qu'un fichier téléversé par le propriétaire du profil", async () => {
@@ -233,6 +236,17 @@ describe.skipIf(!url)('schéma PostgreSQL (DB-01)', () => {
     await ok(appel, [conv, alice, null, 'manque']);
     await refusee('appels_issue_demarrage_check', appel, [conv, alice, new Date(Date.now() + 1000), 'manque']);
     await refusee('appels_issue_demarrage_check', appel, [conv, alice, null, 'abouti']);
+  });
+
+  it('refuse un appel terminé avant d’avoir été décroché', async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    const conv = await conversationPrivee(alice, bob);
+    const appel = `INSERT INTO appels (conversation_id, initiateur_id, type_media, demarre_le, termine_le, issue)
+                   VALUES ($1, $2, 'audio', now() + $3::interval, now() + $4::interval, 'abouti')`;
+
+    await ok(appel, [conv, alice, '5 seconds', '60 seconds']);
+    await refusee('appels_fin_apres_demarrage_check', appel, [conv, alice, '60 seconds', '5 seconds']);
   });
 
   it("stocke les métriques QoS d'un appel", async () => {

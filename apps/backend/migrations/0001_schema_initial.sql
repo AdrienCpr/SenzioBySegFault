@@ -208,9 +208,11 @@ CREATE TABLE fichiers (
     CONSTRAINT fichiers_usage_check CHECK (usage IN ('avatar', 'piece_jointe')),
     CONSTRAINT fichiers_etat_check CHECK (etat IN ('en_attente', 'valide', 'refuse', 'retire')),
     CONSTRAINT fichiers_taille_check CHECK (taille_octets IS NULL OR taille_octets >= 0),
-    -- Seule une pièce jointe se rattache à un message, et seulement après validation.
+    -- Seule une pièce jointe se rattache à un message, et seulement après validation :
+    -- une pièce jointe retirée reste liée à son message, mais elle a forcément été validée avant.
     CONSTRAINT fichiers_piece_jointe_check CHECK (
-        message_id IS NULL OR (usage = 'piece_jointe' AND etat IN ('valide', 'retire'))
+        message_id IS NULL
+        OR (usage = 'piece_jointe' AND etat IN ('valide', 'retire') AND valide_le IS NOT NULL)
     ),
     CONSTRAINT fichiers_validation_check CHECK (etat <> 'valide' OR valide_le IS NOT NULL)
 );
@@ -250,6 +252,9 @@ CREATE TABLE appels (
         CHECK (issue IN ('abouti', 'refuse', 'manque', 'annule', 'interrompu')),
     CONSTRAINT appels_demarrage_check CHECK (demarre_le IS NULL OR demarre_le >= lance_le),
     CONSTRAINT appels_fin_check CHECK (termine_le IS NULL OR termine_le >= lance_le),
+    -- Un appel peut se terminer sans avoir été décroché ; s'il l'a été, la fin vient après le décroché.
+    CONSTRAINT appels_fin_apres_demarrage_check
+        CHECK (termine_le IS NULL OR demarre_le IS NULL OR termine_le >= demarre_le),
     -- L'issue et l'heure de fin sont posées ensemble, à la clôture.
     CONSTRAINT appels_cloture_check CHECK ((termine_le IS NULL) = (issue IS NULL)),
     -- Un appel abouti a été décroché ; un appel refusé, manqué ou annulé ne l'a pas été.

@@ -71,7 +71,7 @@ elles empêchent d'adhérer à une conversation privée ou de lancer un appel da
 | Une mention par personne et par message | clé primaire `(message_id, utilisateur_id)` |
 | Clé d'objet unique ; pièce jointe validée, rattachée à un message de son téléverseur | `UNIQUE (cle_objet)`, `CHECK`, clé étrangère `(message_id, televerse_par_id)` → `messages (id, auteur_id)` |
 | Avatar téléversé par le propriétaire du profil | clé étrangère `(avatar_fichier_id, id)` → `fichiers (id, televerse_par_id)` |
-| Issue posée à la clôture ; appel manqué sans heure de début | `CHECK appels_cloture_check`, `appels_issue_demarrage_check` |
+| Issue posée à la clôture ; appel manqué sans heure de début ; fin après le décroché | `CHECK appels_cloture_check`, `appels_issue_demarrage_check`, `appels_fin_apres_demarrage_check` |
 
 ## Règles laissées à l'API
 
