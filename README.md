@@ -52,7 +52,7 @@ Démarrer Docker, puis démarrer les services depuis la racine du dépôt.
 
 ```bash
 # Services de dev (PostgreSQL + MinIO)
-docker compose up -d
+docker compose up -d --build
 ```
 
 Ouvrir un terminal par application, depuis la racine du dépôt.

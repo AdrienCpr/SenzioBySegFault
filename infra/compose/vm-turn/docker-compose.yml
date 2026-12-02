@@ -4,7 +4,7 @@ name: senzio-turn
 
 services:
   coturn:
-    image: coturn/coturn:4.6
+    image: coturn/coturn:4.19.2-r0-alpine
     restart: unless-stopped
     network_mode: host
     command:
