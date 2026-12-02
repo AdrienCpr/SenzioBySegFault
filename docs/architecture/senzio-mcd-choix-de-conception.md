@@ -68,4 +68,4 @@ La clé d’objet permet de retrouver le fichier et le lien au message détermin
 
 Le partage d’écran et l’état courant de l’appel servent au temps réel. WebRTC transporte le média pendant l’appel et PostgreSQL conserve la tentative et son résultat.
 
-L’onglet MCD V1 du [schéma Draw.io](senzio-v1.drawio) contient le schéma éditable, les champs, leurs types et les cardinalités.
+Le [schéma éditable du MCD V1](senzio-v1.drawio) présente les champs, leurs types et les cardinalités. [Aperçu du schéma](mcd-v1.png)

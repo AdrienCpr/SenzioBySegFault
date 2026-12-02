@@ -7,7 +7,7 @@
         <mxCell id="cover-icon" parent="1" style="aspect=fixed;connectable=0;pointerEvents=0;shape=mxgraph.gcp2.google_cloud_platform;fillColor=#4285f4;strokeColor=#4285f4;" value="" vertex="1">
           <mxGeometry height="63" width="70" x="57" y="44" as="geometry" />
         </mxCell>
-        <mxCell id="cover-title" parent="1" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=46;fontStyle=1;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;" value="ChatISEN — Architecture GCP · Monolithe modulaire" vertex="1">
+        <mxCell id="cover-title" parent="1" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=46;fontStyle=1;fontColor=#17263d;spacing=0;align=left;verticalAlign=middle;" value="Senzio — Architecture GCP · Monolithe modulaire" vertex="1">
           <mxGeometry height="70" width="3230" x="145" y="30" as="geometry" />
         </mxCell>
         <mxCell id="cover-caption" parent="1" style="shape=text;html=1;whiteSpace=wrap;fillColor=none;strokeColor=none;fontFamily=Arial;fontSize=24;fontStyle=0;fontColor=#475569;spacing=0;align=left;verticalAlign=middle;" value="Deux VM Docker Compose · PostgreSQL privé · Accès utilisateurs et opérations sur le même schéma" vertex="1">

@@ -4,7 +4,7 @@ Le modèle couvre les profils avec photo, la messagerie privée et de groupe,
 les pièces jointes et l’historique des appels à deux. Chaque entité indique
 ses champs et leurs types PostgreSQL.
 
-[Ouvrir l’onglet MCD V1 dans Draw.io](senzio-v1.drawio) · [Architecture de la V1](README.md) ·
+[Télécharger le MCD V1 éditable dans Draw.io](senzio-v1.drawio) · [Architecture de la V1](README.md) ·
 [Choix de conception du MCD illustrés](senzio-mcd-choix-de-conception.md)
 
 [![MCD de Senzio avec les champs, les clés et les cardinalités des neuf entités](mcd-v1.png)](mcd-v1.png)
@@ -27,7 +27,11 @@ ses champs et leurs types PostgreSQL.
 
 Dans les entités, **PK** désigne la clé primaire et **FK** une clé étrangère.
 Deux lignes **PK/FK** forment ensemble la clé primaire et chacune référence une
-autre entité. Un **?** signale qu’un champ peut être vide selon le cas.
+autre entité. Un **?** après le nom d’un champ indique que ce champ peut valoir
+`NULL` dans PostgreSQL selon le type ou l’état de l’enregistrement. Par exemple,
+`sortie_le` reste à `NULL` tant que l’adhésion est active. Dans une conversation,
+`titre` est obligatoire pour un groupe et les deux identifiants de participants
+sont obligatoires pour une conversation privée.
 
 | Lien | Cardinalités |
 | --- | --- |

@@ -10,7 +10,7 @@ Senzio est une messagerie pour l’ISEN avec des conversations privées ou de gr
 
 ### Hébergement sur Google Cloud
 
-Les deux VM se trouvent dans la zone `europe-west9-a` à Paris, dans le VPC `chatisen-vpc` et le sous-réseau `10.10.0.0/24`. Elles exécutent chacune une configuration Docker Compose.
+Les deux VM se trouvent dans la zone `europe-west9-a` à Paris, dans le VPC `senzio-vpc` et le sous-réseau `10.10.0.0/24`. Elles exécutent chacune une configuration Docker Compose.
 
 | Composant | Rôle et emplacement |
 | --- | --- |
