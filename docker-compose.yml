@@ -1,21 +1,21 @@
 # Environnement de développement local.
 #   docker compose up -d              -> PostgreSQL + MinIO (remplace Cloud SQL / Cloud Storage)
 #   docker compose --profile app up   -> + backend, frontend et worker QoS buildés localement
-name: senzio-dev
+name: chatisen-dev
 
 services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: senzio
-      POSTGRES_PASSWORD: senzio
-      POSTGRES_DB: senzio
+      POSTGRES_USER: chatisen
+      POSTGRES_PASSWORD: chatisen
+      POSTGRES_DB: chatisen
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      test: ["CMD-SHELL", "pg_isready -U chatisen"]
       interval: 5s
       retries: 10
 
@@ -23,8 +23,8 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: senzio
-      MINIO_ROOT_PASSWORD: senzio-dev
+      MINIO_ROOT_USER: chatisen
+      MINIO_ROOT_PASSWORD: chatisen-dev
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -33,12 +33,9 @@ services:
 
   backend:
     profiles: [app]
-    build:
-      context: ./apps/backend
-      args:
-        NODE_VERSION: "24"
+    build: ./apps/backend
     environment:
-      DATABASE_URL: postgres://senzio:senzio@postgres:5432/senzio
+      DATABASE_URL: postgres://chatisen:chatisen@postgres:5432/chatisen
     ports:
       - "3000:3000"
     depends_on:
@@ -47,10 +44,7 @@ services:
 
   frontend:
     profiles: [app]
-    build:
-      context: ./apps/frontend
-      args:
-        NODE_VERSION: "24"
+    build: ./apps/frontend
     ports:
       - "8080:80"
 
