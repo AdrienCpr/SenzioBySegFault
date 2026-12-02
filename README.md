@@ -1,8 +1,8 @@
 # Senzio
 
-Messagerie temps réel pour les étudiants de l'ISEN : salons, fichiers, appels audio/vidéo (WebRTC),
-connexion SSO Entra ID. Hébergée sur GCP selon une architecture **monolithe modulaire**
-(voir [docs/architecture/](docs/architecture/)).
+Messagerie temps réel pour l’ISEN avec connexion Entra ID, conversations, pièces
+jointes et appels WebRTC. [Architecture GCP de la V1](docs/architecture/) ·
+[Guide visuel du MCD](docs/architecture/mcd-v1.md)
 
 ## Structure du monorepo
 
