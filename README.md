@@ -53,6 +53,9 @@ Démarrer Docker, puis démarrer les services depuis la racine du dépôt.
 ```bash
 # Services de dev (PostgreSQL + MinIO)
 docker compose up -d --build
+
+# Créer ou mettre à jour les tables (voir docs/architecture/schema-postgresql.md)
+npm --prefix apps/backend run db:migrate
 ```
 
 Ouvrir un terminal par application, depuis la racine du dépôt.
