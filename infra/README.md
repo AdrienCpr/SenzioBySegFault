@@ -1,4 +1,6 @@
-# Infra
+# Infrastructure de Senzio
+
+[Architecture cible de la V1](../docs/architecture/README.md)
 
 - `terraform/` : ressources GCP. Pour l'instant seul le VPC et le sous-réseau sont déclarés ;
   la liste des ressources à venir est en tête de `main.tf`.

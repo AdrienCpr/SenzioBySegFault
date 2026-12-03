@@ -1,8 +1,8 @@
 {
-  "name": "@chatisen/backend",
+  "name": "@senzio/backend",
   "version": "0.1.0",
   "private": true,
-  "description": "ChatISEN - backend Node.js (monolithe modulaire Fastify + Socket.IO)",
+  "description": "Senzio - backend Node.js (monolithe modulaire Fastify + Socket.IO)",
   "type": "module",
   "main": "dist/index.js",
   "engines": {
@@ -13,7 +13,11 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:migrate": "tsx src/db/migrate-cli.ts",
     "test": "vitest run"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
@@ -26,7 +30,8 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
