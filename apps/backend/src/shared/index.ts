@@ -1,2 +1,2 @@
 // Infrastructure partagée : PostgreSQL, stockage objet, métriques, logs.
-export {};
+export { createPool, type Db } from './db.js';
