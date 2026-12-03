@@ -76,6 +76,22 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: senzio
+          POSTGRES_PASSWORD: senzio
+          POSTGRES_DB: senzio_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U senzio -d senzio_test"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      # Active les tests d'intégration du schéma (test/db-schema.test.ts).
+      TEST_DATABASE_URL: postgres://senzio:senzio@localhost:5432/senzio_test
     defaults:
       run:
         working-directory: apps/backend
