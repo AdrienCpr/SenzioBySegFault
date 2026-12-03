@@ -1,0 +1,48 @@
+# Mises à jour automatiques des dépendances.
+# Dependabot lit ce fichier sur la branche par défaut (main) et ouvre ses PR vers dev.
+# Les mises à jour mineures et correctives sont regroupées en une PR par dossier ;
+# les versions majeures arrivent chacune dans leur propre PR, à relire avec soin.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /apps/frontend
+    schedule:
+      interval: weekly
+    target-branch: dev
+    groups:
+      frontend-mineures:
+        update-types: [minor, patch]
+    ignore:
+      # Les types doivent suivre la version de Node.js utilisée (24) : pas de saut de version majeure.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: npm
+    directory: /apps/backend
+    schedule:
+      interval: weekly
+    target-branch: dev
+    groups:
+      backend-mineures:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: pip
+    directory: /services/worker-qos
+    schedule:
+      interval: weekly
+    target-branch: dev
+    groups:
+      worker-mineures:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    target-branch: dev
+    groups:
+      actions:
+        patterns: ['*']
