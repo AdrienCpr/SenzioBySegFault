@@ -78,12 +78,12 @@ export function createChatApi(baseUrl: URL, getAccessToken: () => Promise<string
     changeRole: (id: string, user: string, role: 'admin' | 'membre') => request<Membership>(memberPath(id, user), 'PATCH', { role }),
     removeMember: (id: string, user: string) => request<void>(memberPath(id, user), 'DELETE'),
     transfer: (id: string, new_owner_id: string) => request<void>(roomPath(id) + '/ownership', 'POST', { new_owner_id }),
-    updateFollow: (id: string, update: { notifications_actives?: boolean; last_read_message_id?: string }) =>
+    updateFollow: (id: string, update: { notifications_actives?: boolean; dernier_message_lu_id?: string }) =>
       request<Follow>(roomPath(id) + '/follow', 'PATCH', update),
     send: (pending: PendingMessage, signal?: AbortSignal) => request<Message>(roomPath(pending.conversation_id) + '/messages', 'POST', {
-      client_send_id: pending.id_envoi_client,
+      id_envoi_client: pending.id_envoi_client,
       texte: pending.texte,
-      ...(pending.repond_a_id && { reply_to_id: pending.repond_a_id }),
+      ...(pending.repond_a_id && { repond_a_id: pending.repond_a_id }),
     }, signal),
     react: (id: string, emoji: string, add: boolean) => request<void>(
       `/messages/${encodeURIComponent(id)}/reactions/${encodeURIComponent(emoji)}`, add ? 'PUT' : 'DELETE',

@@ -13,7 +13,7 @@
 | **Droits** | Contrôlés par le module concerné sur chaque conversation ou fichier. Une conversation n'est accessible qu'à ses membres (paire privée ou adhésion active), y compris pour un administrateur de la plateforme. |
 | **Identifiants** | `{id}` = identifiant technique de l'entité (UUID). |
 | **Pagination** | Par curseur : `limit` (défaut 50, max 100) + `before` / `after` (identifiant de l'élément repère). Réponse : `{ items: [...], next_cursor }`. ⚠️ |
-| **Idempotence** | `POST /conversations/{id}/messages` exige `client_send_id` ; le couple `(auteur_id, client_send_id)` est unique, un renvoi ne crée pas de doublon. |
+| **Idempotence** | `POST /conversations/{id}/messages` exige `id_envoi_client` ; le couple `(auteur_id, id_envoi_client)` est unique, un renvoi ne crée pas de doublon. |
 | **Erreurs** | `400` paramètre invalide · `401` jeton absent/invalide · `403` droit insuffisant · `404` ressource absente ou non visible · `409` conflit (contrainte d'unicité, propriétaire, etc.) · `413` fichier trop gros · `415` type de fichier refusé · `429` limitation de débit (Traefik). |
 
 ### Énumérations
@@ -106,14 +106,14 @@ Légende des paramètres : **Path** = dans l'URL · **Query** = chaîne de requ�
 | M4 | `DELETE /conversations/{id}/members/{userId}` | **Path** : `id`*, `userId`* | `204` (pose `sortie_le`) | Quitter (soi-même) ou retirer un membre (propriétaire/admin). Le propriétaire doit d'abord transférer (M5), sinon `409`. Le groupe est verrouillé dans la transaction. |
 | M5 | `POST /conversations/{id}/ownership` | **Path** : `id`* · **Body** : `new_owner_id`* | `200` | Propriétaire actuel uniquement ; la cible doit être membre actif. Un propriétaire actif exactement. |
 | S1 | `GET /conversations/{id}/follow` | **Path** : `id`* | `200` `{ dernier_message_lu_id?, notifications_actives }` | Mon suivi uniquement (un par utilisateur et conversation). |
-| S2 | `PATCH /conversations/{id}/follow` | **Path** : `id`* · **Body** : `last_read_message_id`, `notifications_actives` | `200` suivi | Le repère doit appartenir à la même conversation et ne peut **qu'avancer** (message plus récent) ; un repère en retard est ignoré sans erreur. |
+| S2 | `PATCH /conversations/{id}/follow` | **Path** : `id`* · **Body** : `dernier_message_lu_id`, `notifications_actives` | `200` suivi | Le repère doit appartenir à la même conversation et ne peut **qu'avancer** (message plus récent) ; un repère en retard est ignoré sans erreur. |
 
 ### 3.3 Salons et messages – messages et réactions
 
 | # | Endpoint | Paramètres | Réponse | Droits / règles |
 | --- | --- | --- | --- | --- |
 | G1 | `GET /conversations/{id}/messages` | **Path** : `id`* · **Query** : `limit`, `before` (id message, pages plus anciennes), `after` (id message, rattrapage après coupure Socket.IO) | `200` messages : `id`, `auteur_id`, `texte?`, `repond_a_id?`, `mentions[]`, `reactions` (agrégées), `pieces_jointes[]`, `envoye_le`, `modifie_le?`, `retire_le?` | Dans un groupe, historique visible **à partir de la dernière entrée** du membre (pièces jointes comprises). Un message retiré garde sa position, sans contenu. |
-| G2 | `POST /conversations/{id}/messages` | **Path** : `id`* · **Body** : `client_send_id`*, `texte?`, `reply_to_id?`, `mention_user_ids[]?`, `file_ids[]?` | `201` message (ou `200` avec le message existant en cas de renvoi) | `texte` **ou** au moins une pièce jointe validée requis. `reply_to_id` : message antérieur visible de la **même** conversation. Mentions : membres de la conversation, une fois par message. `file_ids` : fichiers `piece_jointe` validés, téléversés par moi, non encore rattachés ; rattachement dans la même transaction. Diffusion Socket.IO aux membres connectés. |
+| G2 | `POST /conversations/{id}/messages` | **Path** : `id`* · **Body** : `id_envoi_client`*, `texte?`, `repond_a_id?`, `mention_user_ids[]?`, `file_ids[]?` | `201` message (ou `200` avec le message existant en cas de renvoi) | `texte` **ou** au moins une pièce jointe validée requis. `repond_a_id` : message antérieur visible de la **même** conversation. Mentions : membres de la conversation, une fois par message. `file_ids` : fichiers `piece_jointe` validés, téléversés par moi, non encore rattachés ; rattachement dans la même transaction. Diffusion Socket.IO aux membres connectés. |
 | G3 | `GET /messages/{messageId}` | **Path** : `messageId`* | `200` message | Accès à la conversation et message visible. |
 | G4 | `PATCH /messages/{messageId}` | **Path** : `messageId`* · **Body** : `texte`* | `200` message (renseigne `modifie_le`) | Auteur uniquement, message non retiré. |
 | G5 | `DELETE /messages/{messageId}` | **Path** : `messageId`* | `204` (renseigne `retire_le`) | Auteur (modération par admin de groupe à confirmer). Bloque les **nouveaux** liens de téléchargement des pièces jointes. |

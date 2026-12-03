@@ -43,7 +43,7 @@ export function Messenger({ identity, api, error, logout }: {
   const people = Object.fromEntries([...directory, me].map((person) => [person.id, person]))
   const titleFor = (conversation: Conversation) => conversationTitle(conversation, me.id, people)
   const recent = [...conversations].sort((a, b) =>
-    Date.parse(b.derniere_activite) - Date.parse(a.derniere_activite) || b.id.localeCompare(a.id),
+    b.derniere_activite.localeCompare(a.derniere_activite) || b.id.localeCompare(a.id),
   )
   const rooms = recent.filter((item) => searchKey(titleFor(item)).includes(searchKey(filter.trim())))
   const today = new Date().toDateString()

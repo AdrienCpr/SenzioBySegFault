@@ -138,7 +138,12 @@ export function messageText(message: Message) {
 }
 
 export function sortMessages<T extends Message>(messages: T[]): T[] {
-  return [...messages].sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le) || a.id.localeCompare(b.id))
+  return [...messages].sort((a, b) => a.envoye_le.localeCompare(b.envoye_le) || a.id.localeCompare(b.id))
+}
+
+export function toMicrosecondTimestamp(date: Date) {
+  // Les messages en attente utilisent le même format UTC que les messages reçus.
+  return date.toISOString().replace(/Z$/, '000Z')
 }
 
 export function initials(name: string) {

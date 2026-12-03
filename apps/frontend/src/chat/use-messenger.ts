@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChatApiError, describeError, isTransientError } from './chat-api.ts'
 import type { ChatApi, CreateConversation } from './chat-api.ts'
-import { clearLegacyChat, loadPreferences, savePreferences } from './local-chat.ts'
+import { clearLegacyChat, loadPreferences, savePreferences, toMicrosecondTimestamp } from './local-chat.ts'
 import type { Conversation, Identity, PendingMessage, UserProfile } from './local-chat.ts'
 import { mergeMessages, recoverHistory } from './message-history.ts'
 import type { History } from './message-history.ts'
@@ -42,9 +42,12 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     changeHistory(message.conversation_id, (previous) => previous && {
       ...previous, messages: mergeMessages(previous.messages, [message]),
     })
-    setConversations((list) => list.map((room) => room.id === message.conversation_id &&
-      Date.parse(message.envoye_le) >= Date.parse(room.derniere_activite)
-      ? { ...room, derniere_activite: message.envoye_le, dernier_message: message } : room))
+    setConversations((list) => list.map((room) => {
+      if (room.id !== message.conversation_id) return room
+      const order = message.envoye_le.localeCompare(room.derniere_activite) ||
+        message.id.localeCompare(room.dernier_message?.id ?? '')
+      return order >= 0 ? { ...room, derniere_activite: message.envoye_le, dernier_message: message } : room
+    }))
   })
 
   function changeHistory(id: string, update: (previous: History | undefined) => History | undefined) {
@@ -229,7 +232,7 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     const id = crypto.randomUUID()
     const message: PendingMessage = {
       id, id_envoi_client: id, conversation_id, texte, repond_a_id,
-      auteur_id: user.id, envoye_le: new Date().toISOString(), pending: true,
+      auteur_id: user.id, envoye_le: toMicrosecondTimestamp(new Date()), pending: true,
     }
     outbox.enqueue(message)
     return true
@@ -263,7 +266,7 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
   async function markRead(id: string, messageId: string) {
     if (!api || !networkAvailable || ending.current) return
     try {
-      await api.updateFollow(id, { last_read_message_id: messageId })
+      await api.updateFollow(id, { dernier_message_lu_id: messageId })
       if (!ending.current) setConversations((list) => list.map((room) =>
         room.id === id && (!room.dernier_message || room.dernier_message.id === messageId) ? { ...room, non_lus: 0 } : room,
       ))

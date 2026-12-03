@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ChatApiError, isTransientError } from '../src/chat/chat-api.ts'
+import { ChatApiError, createChatApi, isTransientError } from '../src/chat/chat-api.ts'
+import { sortMessages, toMicrosecondTimestamp } from '../src/chat/local-chat.ts'
 import type { Message, PendingMessage } from '../src/chat/local-chat.ts'
 import { mergeMessages, recoverHistory } from '../src/chat/message-history.ts'
 import { getSendableMessages } from '../src/chat/use-outbox.ts'
@@ -8,7 +9,7 @@ import { getSendableMessages } from '../src/chat/use-outbox.ts'
 function message(number: number, conversation_id = 'A'): Message {
   return {
     id: 'm' + number, conversation_id, auteur_id: 'auteur',
-    envoye_le: new Date(number * 1_000).toISOString(),
+    envoye_le: toMicrosecondTimestamp(new Date(number * 1_000)),
   }
 }
 
@@ -16,6 +17,36 @@ function pending(number: number, room: string): PendingMessage {
   const value = message(number, room)
   return { ...value, id_envoi_client: value.id, pending: true }
 }
+
+test('trie à la microseconde puis à l’identifiant, y compris les messages en attente', () => {
+  const late = { ...message(1), envoye_le: '2026-12-03T10:00:00.123900Z' }
+  const early = { ...message(9), envoye_le: '2026-12-03T10:00:00.123100Z' }
+  const sameTime = { ...message(2), envoye_le: early.envoye_le }
+  const queued = { ...pending(8, 'A'), envoye_le: toMicrosecondTimestamp(new Date('2026-12-03T10:00:00.123Z')) }
+  assert.equal(queued.envoye_le, '2026-12-03T10:00:00.123000Z')
+  assert.deepEqual(sortMessages([late, early, sameTime, queued]), [queued, sameTime, early, late])
+})
+
+test('envoie les champs du schéma PostgreSQL pour les messages et le suivi', async (t) => {
+  const calls: { url: string; method?: string; payload: unknown }[] = []
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    calls.push({ url: input, method: init?.method, payload: JSON.parse(String(init?.body)) })
+    return new Response(null, { status: 204 })
+  })
+  const api = createChatApi(new URL('http://localhost/api/v1'), async () => 'jeton-test')
+  const draft = { ...pending(1, 'A'), texte: 'Salut' }
+  await api.send({ ...draft, repond_a_id: 'm2' })
+  await api.send(draft)
+  await api.updateFollow('A', { dernier_message_lu_id: 'm2', notifications_actives: false })
+  assert.deepEqual(calls, [
+    { url: 'http://localhost/api/v1/conversations/A/messages', method: 'POST',
+      payload: { id_envoi_client: draft.id_envoi_client, texte: 'Salut', repond_a_id: 'm2' } },
+    { url: 'http://localhost/api/v1/conversations/A/messages', method: 'POST',
+      payload: { id_envoi_client: draft.id_envoi_client, texte: 'Salut' } },
+    { url: 'http://localhost/api/v1/conversations/A/follow', method: 'PATCH',
+      payload: { dernier_message_lu_id: 'm2', notifications_actives: false } },
+  ])
+})
 
 test('un échec bloque uniquement la file du salon concerné', () => {
   const rejected = { message: pending(1, 'A'), error: { text: 'Rejet définitif', transient: false } }
