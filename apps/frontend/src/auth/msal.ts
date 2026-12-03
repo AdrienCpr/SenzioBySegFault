@@ -8,9 +8,7 @@ import {
 
 const clientId = import.meta.env.VITE_AZURE_CLIENT_ID as string | undefined
 const tenantId = (import.meta.env.VITE_AZURE_TENANT_ID as string | undefined) || 'common'
-const senzApiClientId = import.meta.env.VITE_SENZIO_API_CLIENT_ID
-export const senzApiScope = import.meta.env.VITE_SENZIO_API_BASE_URL && senzApiClientId
-  ? `api://${senzApiClientId}/access_as_user` : undefined
+const apiClientId = import.meta.env.VITE_SENZIO_API_CLIENT_ID?.trim() || clientId
 
 export const isAuthConfigured = Boolean(clientId)
 
@@ -40,19 +38,12 @@ const config: Configuration = {
 
 export const msal = new PublicClientApplication(config)
 
-// Scope exposé par notre API (Entra ID > Exposer une API > access_as_user)
-export const apiScope = `api://${clientId}/access_as_user`
+// L’API peut être exposée par la même inscription Entra ou une inscription dédiée.
+export const apiRequest: Pick<SilentRequest, 'scopes'> | undefined =
+  import.meta.env.VITE_SENZIO_API_BASE_URL && apiClientId
+    ? { scopes: [`api://${apiClientId}/access_as_user`] } : undefined
 
-// Connexion : profil de l'utilisateur (Microsoft Graph)
 export const loginRequest: PopupRequest = {
-  scopes: ['openid', 'profile', 'email', senzApiScope ?? 'User.Read'],
+  scopes: ['openid', 'profile', 'email', ...(apiRequest?.scopes ?? ['User.Read'])],
   prompt: 'select_account',
-}
-
-// Jeton d'accès à envoyer à notre API (Authorization: Bearer ...).
-// À utiliser avec msal.acquireTokenSilent({ ...apiRequest, account }).
-// Un jeton n'est valable que pour une seule ressource : on le demande
-// séparément du jeton Microsoft Graph de la connexion.
-export const apiRequest: Pick<SilentRequest, 'scopes'> = {
-  scopes: [apiScope],
 }

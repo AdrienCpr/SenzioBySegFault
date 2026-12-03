@@ -26,7 +26,7 @@ export function ConversationAvatar({ conversation, people, myId }: { conversatio
 }
 
 export function MessageThread({ conversation, people, title, myId, messages, draft, reply, jump, networkAvailable, showDetails,
-  loading, hasOlder, sendError, canSend, onLoadOlder, onRetry, onDraft, onReply, onSend, onReact, onJump, onBack,
+  loading, hasOlder, sendErrors, canSend, onLoadOlder, onRetry, onDiscard, onDraft, onReply, onSend, onReact, onJump, onBack,
   onToggleDetails, mobileView }: {
   conversation: Conversation
   people: Record<string, Member>
@@ -40,10 +40,11 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
   showDetails: boolean
   loading: boolean
   hasOlder: boolean
-  sendError?: { id: string; text: string }
+  sendErrors: ReadonlyMap<string, string | undefined>
   canSend: boolean
   onLoadOlder: () => void
-  onRetry: () => void
+  onRetry: (id: string) => void
+  onDiscard: (id: string) => void
   mobileView: 'list' | 'thread'
   onDraft: (value: string) => void
   onReply: (message?: Message) => void
@@ -92,7 +93,8 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
         const own = message.auteur_id === myId
         const quoted = message.repond_a_id ? byId.get(message.repond_a_id) : undefined
         const pending = 'pending' in message
-        const failed = sendError?.id === message.id
+        const sendError = sendErrors.get(message.id)
+        const delivery = sendError ? 'Échec de l’envoi' : pending ? 'En attente' : 'Envoyé'
         return <div key={message.id}>
           {(!previous || dayLabel(previous.envoye_le) !== day) && <div class="day-divider"><span>{day}</span></div>}
           <article id={'message-' + message.id} class={`message ${own ? 'outgoing' : 'incoming'} ${jump?.id === message.id ? 'highlighted' : ''}`}>
@@ -101,8 +103,8 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
               <div class="message-meta">
                 {!own && <strong>{author?.name ?? 'Membre Senzio'}</strong>}
                 <time dateTime={message.envoye_le}>{clock.format(new Date(message.envoye_le))}</time>
-                {own && <span class="delivery" aria-label={pending ? 'En attente' : 'Envoyé'}
-                  title={pending ? 'En attente' : 'Envoyé'}><Icon name={pending ? 'clock' : 'check'} /></span>}
+                {own && <span class="delivery" aria-label={delivery}
+                  title={delivery}><Icon name={sendError ? 'x' : pending ? 'clock' : 'check'} /></span>}
               </div>
               <div class="bubble">
                 {quoted && !message.retire_le && <button class="quoted-message" type="button" onClick={() => onJump(quoted.id)}>
@@ -110,9 +112,10 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
                 </button>}
                 <p>{messageText(message)}</p>
               </div>
-              {failed && <div class="message-actions">
-                <span class="form-error" role="alert">{sendError.text}</span>
-                <button class="button" type="button" disabled={!networkAvailable} onClick={onRetry}>Réessayer l’envoi</button>
+              {sendError && <div class="message-actions">
+                <span class="form-error" role="alert">{sendError}</span>
+                <button class="button" type="button" disabled={!networkAvailable} onClick={() => onRetry(message.id)}>Réessayer l’envoi</button>
+                <button class="button button-danger" type="button" onClick={() => onDiscard(message.id)}>Annuler l’envoi</button>
               </div>}
               {!pending && !message.retire_le && <div class="message-actions">
                 {(message.reactions ?? []).map(({ emoji, count, user_ids }) =>

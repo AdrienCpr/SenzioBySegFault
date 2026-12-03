@@ -158,6 +158,7 @@
 .room-meta { align-self: stretch; align-items: flex-end; justify-content: flex-start; }
 .unread-count { min-width: 17px; height: 17px; display: inline-grid; place-items: center; padding: 0 4px; font-size: .68rem; font-weight: 750; color: #181022; background: var(--accent); border-radius: 9px; }
 .room-empty { padding: 12px; font-size: .86rem; }
+.room-retry { display: grid; justify-items: start; gap: 8px; padding: 10px 6px; font-size: .86rem; }
 
 .thread { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: 'thread-head' 'network' 'feed' 'compose'; background-color: #120e21d9; }
 .thread-head { grid-area: thread-head; display: flex; align-items: center; gap: 11px; min-height: 68px; padding: 10px 14px; border-bottom: 1px solid var(--border); }

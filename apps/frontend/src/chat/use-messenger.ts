@@ -1,14 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { ChatApiError, describeError } from './chat-api.ts'
+import { ChatApiError, describeError, isTransientError } from './chat-api.ts'
 import type { ChatApi, CreateConversation } from './chat-api.ts'
 import { clearLegacyChat, loadPreferences, savePreferences } from './local-chat.ts'
-import type { Conversation, Identity, Message, PendingMessage, UserProfile } from './local-chat.ts'
-
-type History = { id: string; messages: Message[]; hasMore: boolean }
-
-function mergeMessages(messages: Message[], additions: Message[]) {
-  return [...new Map([...messages, ...additions].map((message) => [message.id, message])).values()]
-}
+import type { Conversation, Identity, PendingMessage, UserProfile } from './local-chat.ts'
+import { mergeMessages, recoverHistory } from './message-history.ts'
+import type { History } from './message-history.ts'
+import { useOutbox } from './use-outbox.ts'
+import { usePresence } from './use-presence.ts'
 
 export function useMessenger(identity: Identity, api: ChatApi | undefined, current: string | undefined) {
   const [preferences, setPreferences] = useState(() => loadPreferences(identity.id))
@@ -19,19 +17,47 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
   const [user, setUser] = useState<UserProfile>()
   const [avatar, setAvatar] = useState<string | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
-  const [history, setHistory] = useState<History>()
-  const [loadingHistory, setLoadingHistory] = useState(false)
-  const [queue, setQueue] = useState<PendingMessage[]>([])
-  const [sendError, setSendError] = useState<{ id: string; text: string }>()
+  const [histories, setHistories] = useState<ReadonlyMap<string, History>>(() => new Map())
+  const [loadingHistoryRoom, setLoadingHistoryRoom] = useState<string>()
+  const [loadingOlderRoom, setLoadingOlderRoom] = useState<string>()
+  const [directoryError, setDirectoryError] = useState<string>()
+  const [listRetry, setListRetry] = useState(0)
+  const [reconnections, setReconnections] = useState(0)
   const [serviceError, setServiceError] = useState<string>()
   const [closing, setClosing] = useState(false)
   const ending = useRef(false)
-  const historySyncing = useRef(false)
+  const olderRequest = useRef<AbortController | undefined>(undefined)
   const departures = useRef(new Map<string, number>())
   const revision = useRef(0)
   const avatarId = user?.avatar_file_id
-  const pending = queue[0]
-  const activeHistory = history?.id === current ? history : undefined
+  const historySnapshot = useRef(histories)
+  historySnapshot.current = histories
+  const activeHistory = current ? histories.get(current) : undefined
+  const loadingHistory = !!current && (loadingHistoryRoom === current || loadingOlderRoom === current)
+  const presence = usePresence(closing ? undefined : api?.presenceConnection, () => {
+    setReconnections((number) => number + 1)
+  })
+  const outbox = useOutbox(api, networkAvailable && !closing, (message) => {
+    if (ending.current) return
+    changeHistory(message.conversation_id, (previous) => previous && {
+      ...previous, messages: mergeMessages(previous.messages, [message]),
+    })
+    setConversations((list) => list.map((room) => room.id === message.conversation_id &&
+      Date.parse(message.envoye_le) >= Date.parse(room.derniere_activite)
+      ? { ...room, derniere_activite: message.envoye_le, dernier_message: message } : room))
+  })
+
+  function changeHistory(id: string, update: (previous: History | undefined) => History | undefined) {
+    setHistories((list) => {
+      const previous = list.get(id)
+      const next = update(previous)
+      if (previous === next) return list
+      const updated = new Map(list)
+      if (next) updated.set(id, next)
+      else updated.delete(id)
+      return updated
+    })
+  }
 
   useLayoutEffect(() => {
     if (ending.current) return
@@ -52,23 +78,51 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     if (!api || !networkAvailable || closing) return
     const controller = new AbortController()
     const { signal } = controller
-    const snapshot = revision.current
-    void api.conversations(null, signal).then((page) => {
-      if (signal.aborted) return
-      setConversations(page.items.filter((room) => (departures.current.get(room.id) ?? 0) <= snapshot))
-      setCursor(page.next_cursor)
-      setServiceError(undefined)
-    }).catch((error: unknown) => {
-      if (!signal.aborted) setServiceError(describeError(error))
-    })
-    void api.currentUser(signal).then((profile) => {
-      if (!signal.aborted) setUser(profile)
-    }).catch(() => undefined)
-    void api.contacts(signal).then((profiles) => {
-      if (!signal.aborted) setContacts(profiles)
-    }).catch(() => undefined)
-    return () => controller.abort()
-  }, [api, closing, networkAvailable])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = 1_000
+    let recovering = false
+
+    function loadIdentity() {
+      if (!api) return
+      void api.currentUser(signal).then((profile) => {
+        if (!signal.aborted) setUser(profile)
+      }).catch(() => undefined)
+      void api.contacts(signal).then((profiles) => {
+        if (!signal.aborted) setContacts(profiles)
+      }).catch(() => undefined)
+    }
+
+    async function reload() {
+      if (!api || signal.aborted) return
+      const snapshot = revision.current
+      try {
+        const page = await api.conversations(null, signal)
+        if (signal.aborted) return
+        const visible = page.items.filter((room) => (departures.current.get(room.id) ?? 0) <= snapshot)
+        setConversations((list) => page.next_cursor
+          ? [...new Map([...list, ...visible].map((room) => [room.id, room])).values()]
+          : visible)
+        setCursor(page.next_cursor)
+        setDirectoryError(undefined)
+        if (recovering) loadIdentity()
+      } catch (error) {
+        if (signal.aborted) return
+        setDirectoryError(describeError(error))
+        if (isTransientError(error)) {
+          recovering = true
+          timer = setTimeout(() => { void reload() }, delay)
+          delay = Math.min(delay * 2, 30_000)
+        }
+      }
+    }
+
+    void reload()
+    loadIdentity()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [api, closing, listRetry, networkAvailable, reconnections])
 
   useEffect(() => {
     setAvatar(null)
@@ -81,57 +135,44 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
   }, [api, avatarId, closing])
 
   useEffect(() => {
+    olderRequest.current?.abort()
+    olderRequest.current = undefined
+    setLoadingOlderRoom(undefined)
     if (!api || !current || !networkAvailable || closing) {
-      historySyncing.current = false
-      setLoadingHistory(false)
+      setLoadingHistoryRoom(undefined)
       return
     }
     const controller = new AbortController()
     const { signal } = controller
-    historySyncing.current = true
-    setLoadingHistory(true)
-    void api.messages(current, {}, signal).then((page) => {
-      if (!signal.aborted) setHistory({ id: current, messages: page.items, hasMore: page.has_more })
+    const snapshot = historySnapshot.current.get(current)
+    const revisionAtStart = revision.current
+    setLoadingHistoryRoom(current)
+    void recoverHistory(api, current, snapshot, signal).then(({ history, replace }) => {
+      if (signal.aborted || (departures.current.get(current) ?? 0) > revisionAtStart) return
+      changeHistory(current, (previous) => ({
+        ...history,
+        messages: mergeMessages(
+          replace && snapshot?.after ? [] : previous?.messages ?? [],
+          history.messages,
+        ),
+      }))
     }).catch((error: unknown) => {
       if (signal.aborted) return
       if (error instanceof ChatApiError && error.status === 404) forgetGroup(current)
       else setServiceError(describeError(error))
     }).finally(() => {
       if (!signal.aborted) {
-        historySyncing.current = false
-        setLoadingHistory(false)
+        setLoadingHistoryRoom(undefined)
       }
     })
     return () => controller.abort()
-  }, [api, closing, current, networkAvailable])
-
-  useEffect(() => {
-    if (!api || !pending || !networkAvailable || closing || historySyncing.current || loadingHistory || sendError?.id === pending.id) return
-    const controller = new AbortController()
-    const { signal } = controller
-    const snapshot = revision.current
-    void api.send(pending, signal).then((message) => {
-      if (signal.aborted || (departures.current.get(message.conversation_id) ?? 0) > snapshot) return
-      setHistory((previous) => previous?.id === message.conversation_id
-        ? { ...previous, messages: mergeMessages(previous.messages, [message]) } : previous)
-      setConversations((list) => list.map((room) => room.id === message.conversation_id
-        ? { ...room, derniere_activite: message.envoye_le, dernier_message: message } : room))
-      setQueue((items) => items.filter((item) => item.id !== pending.id))
-    }).catch((error: unknown) => {
-      if (!signal.aborted && navigator.onLine) setSendError({ id: pending.id, text: describeError(error) })
-    })
-    return () => controller.abort()
-  }, [api, closing, networkAvailable, pending, sendError, loadingHistory])
-
-  useEffect(() => {
-    if (networkAvailable) setSendError(undefined)
-  }, [networkAvailable])
+  }, [api, closing, current, networkAvailable, reconnections])
 
   function forgetGroup(id: string) {
     departures.current.set(id, ++revision.current)
     setConversations((list) => list.filter((room) => room.id !== id))
-    setHistory((previous) => previous?.id === id ? undefined : previous)
-    setQueue((items) => items.filter((message) => message.conversation_id !== id))
+    changeHistory(id, () => undefined)
+    outbox.forgetRoom(id)
   }
 
   function updateConversation(room: Conversation) {
@@ -155,18 +196,24 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
 
   async function loadOlder() {
     const first = activeHistory?.messages[0]
-    if (!api || !current || !first || loadingHistory) return
-    setLoadingHistory(true)
+    if (!api || !current || !first || loadingHistory || olderRequest.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    olderRequest.current = controller
+    setLoadingOlderRoom(current)
     try {
-      const page = await api.messages(current, { before: first.id })
-      if (ending.current) return
-      setHistory((previous) => previous?.id === current ? {
-        id: current, messages: mergeMessages(page.items, previous.messages), hasMore: page.has_more,
-      } : previous)
+      const page = await api.messages(current, { before: first.id }, signal)
+      if (ending.current || signal.aborted) return
+      changeHistory(current, (previous) => previous && {
+        ...previous, messages: mergeMessages(page.items, previous.messages), hasMore: page.has_more,
+      })
     } catch (error) {
-      if (!ending.current) setServiceError(describeError(error))
+      if (!ending.current && !signal.aborted) setServiceError(describeError(error))
     } finally {
-      if (!ending.current) setLoadingHistory(false)
+      if (olderRequest.current === controller) {
+        olderRequest.current = undefined
+        setLoadingOlderRoom(undefined)
+      }
     }
   }
 
@@ -184,7 +231,7 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
       id, id_envoi_client: id, conversation_id, texte, repond_a_id,
       auteur_id: user.id, envoye_le: new Date().toISOString(), pending: true,
     }
-    setQueue((items) => [...items, message])
+    outbox.enqueue(message)
     return true
   }
 
@@ -196,7 +243,7 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     try {
       await api.react(messageId, emoji, add)
       if (ending.current) return
-      setHistory((previous) => previous && {
+      changeHistory(message.conversation_id, (previous) => previous && {
         ...previous,
         messages: previous.messages.map((item) => {
           if (item.id !== messageId) return item
@@ -233,17 +280,18 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     setContacts([])
     setUser(undefined)
     setAvatar(null)
-    setHistory(undefined)
-    setQueue([])
+    setHistories(new Map())
+    outbox.clear()
     setCursor(null)
-    setSendError(undefined)
     setServiceError(undefined)
+    setDirectoryError(undefined)
   }
 
   return {
     preferences, setPreferences, stored, networkAvailable, conversations, contacts, user, avatar,
-    cursor, history: activeHistory, loadingHistory, queue, sendError, serviceError, updateConversation, forgetGroup,
+    cursor, history: activeHistory, loadingHistory, outbox, serviceError, directoryError, updateConversation, forgetGroup,
     loadMoreConversations, loadOlder, createConversation, sendMessage, react, markRead, clearSession,
-    retrySending: () => setSendError(undefined),
+    presence: networkAvailable ? presence : undefined,
+    retryConversations: () => setListRetry((number) => number + 1),
   }
 }

@@ -34,10 +34,11 @@ export function Messenger({ identity, api, error, logout }: {
   const unread = conversations.reduce((total, item) => total + item.non_lus, 0)
   const me: Member = {
     id: user?.id ?? '', name: user ? displayName(user) : identity.name,
-    avatar: chat.avatar, color: 'var(--accent-deep)', online: null,
+    avatar: chat.avatar, color: 'var(--accent-deep)',
+    online: user && preferences.presenceVisibility !== 'hidden' ? chat.presence?.get(user.id) ?? null : null,
   }
   const directory: Member[] = contacts.filter((contact) => contact.id !== me.id).map((contact) => ({
-    id: contact.id, name: displayName(contact), color: 'var(--accent-deep)', online: null,
+    id: contact.id, name: displayName(contact), color: 'var(--accent-deep)', online: chat.presence?.get(contact.id) ?? null,
   }))
   const people = Object.fromEntries([...directory, me].map((person) => [person.id, person]))
   const titleFor = (conversation: Conversation) => conversationTitle(conversation, me.id, people)
@@ -48,7 +49,9 @@ export function Messenger({ identity, api, error, logout }: {
   const today = new Date().toDateString()
   const history = chat.history?.messages ?? []
   const latest = sortMessages(history).at(-1)?.id
-  const messages = sortMessages([...history, ...chat.queue.filter((message) => message.conversation_id === current)])
+  const pending = chat.outbox.entries.filter(({ message }) => message.conversation_id === current)
+  const sendErrors = new Map(pending.map(({ message, error }) => [message.id, error?.text]))
+  const messages = sortMessages([...history, ...pending.map(({ message }) => message)])
   const notice = error ?? chat.serviceError ?? (!chat.stored ? 'Tes préférences ne peuvent pas être conservées sur ce navigateur.' : null)
 
   useEffect(() => {
@@ -158,7 +161,11 @@ export function Messenger({ identity, api, error, logout }: {
               onInput={(event) => setFilter(event.currentTarget.value)} />
           </label>
           <nav class="room-list" aria-label="Conversations">
-            {rooms.length === 0 && <p class="muted room-empty">{filter.trim() ? 'Aucun salon trouvé.' : 'Aucune conversation.'}</p>}
+            {chat.directoryError && <div class="room-retry">
+              <p class="form-error" role="alert">{chat.directoryError}</p>
+              <button type="button" class="button" disabled={!chat.networkAvailable} onClick={chat.retryConversations}>Réessayer</button>
+            </div>}
+            {!chat.directoryError && rooms.length === 0 && <p class="muted room-empty">{filter.trim() ? 'Aucun salon trouvé.' : 'Aucune conversation.'}</p>}
             {rooms.map((item) => {
               const last = item.dernier_message
               const date = last && new Date(last.envoye_le)
@@ -178,7 +185,7 @@ export function Messenger({ identity, api, error, logout }: {
         {room ? <MessageThread key={room.id} conversation={room} title={titleFor(room)} people={people} myId={me.id}
           networkAvailable={chat.networkAvailable} showDetails={details} canSend={!!api && !!user && !!chat.history && !room.archivee_le}
           messages={messages} loading={chat.loadingHistory} hasOlder={chat.history?.hasMore ?? false}
-          sendError={chat.sendError} onLoadOlder={() => { void chat.loadOlder() }} onRetry={chat.retrySending}
+          sendErrors={sendErrors} onLoadOlder={() => { void chat.loadOlder() }} onRetry={chat.outbox.retry} onDiscard={chat.outbox.discard}
           draft={drafts[room.id] ?? ''} reply={replies[room.id]} jump={jump} mobileView={mobileView}
           onDraft={(value) => setDrafts((all) => ({ ...all, [room.id]: value }))}
           onReply={(message) => setReplies((all) => ({ ...all, [room.id]: message }))}

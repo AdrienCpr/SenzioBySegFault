@@ -12,10 +12,12 @@ type Request = <T>(path: string, method?: string, data?: object, signal?: AbortS
 
 export class ChatApiError extends Error {
   readonly status: number
+  readonly code?: string
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -29,8 +31,8 @@ export function createChatApi(baseUrl: URL, getAccessToken: () => Promise<string
       body: data ? JSON.stringify(data) : undefined,
     })
     if (!response.ok) {
-      const error = await response.json().catch(() => null) as { message?: string } | null
-      throw new ChatApiError(response.status, error?.message ?? `Le serveur a répondu ${response.status}.`)
+      const error = await response.json().catch(() => null) as { message?: string; code?: string } | null
+      throw new ChatApiError(response.status, error?.message ?? `Le serveur a répondu ${response.status}.`, error?.code)
     }
     const body = await response.text()
     return body ? JSON.parse(body) : undefined
@@ -58,6 +60,7 @@ export function createChatApi(baseUrl: URL, getAccessToken: () => Promise<string
   }
 
   return {
+    presenceConnection: { origin: baseUrl.origin, getAccessToken },
     currentUser: (signal?: AbortSignal) => request<UserProfile>('/me', 'GET', undefined, signal),
     contacts: (signal?: AbortSignal) => collect<UserProfile>('/users', signal),
     conversations: (cursor?: string | null, signal?: AbortSignal) => request<ConversationPage>(
@@ -92,6 +95,11 @@ export function createChatApi(baseUrl: URL, getAccessToken: () => Promise<string
 }
 
 export type ChatApi = ReturnType<typeof createChatApi>
+
+export function isTransientError(error: unknown) {
+  return error instanceof TypeError || (error instanceof ChatApiError &&
+    (error.status === 408 || error.status === 429 || error.status >= 500))
+}
 
 export function describeError(error: unknown) {
   return error instanceof ChatApiError ? error.message : 'Le service de messagerie est indisponible. Réessaie dans un instant.'

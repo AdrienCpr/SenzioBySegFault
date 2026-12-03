@@ -6,16 +6,23 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "node --test test/*.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.31.0",
-    "preact": "^11.1.1"
+    "preact": "^11.1.1",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
     "@types/node": "^24.19.4",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "^8.23.1"
+    }
   }
 }
