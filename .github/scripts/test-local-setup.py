@@ -27,7 +27,7 @@ def check_setup(project, env):
     for _ in range(2):
         result = run('--sans-ia')
         assert result.returncode == 0, 'Échec de --sans-ia'
-        assert 'Node.js actif : v24.' in result.stdout, 'Node 24 doit être actif'
+        assert 'Node.js actif : v26.' in result.stdout, 'Node 26 doit être actif'
         assert all((project / 'apps' / app / 'node_modules').is_dir() for app in ('backend', 'frontend'))
         assert not venv.exists(), '--sans-ia ne doit pas créer de .venv'
 
@@ -43,7 +43,7 @@ def check_windows(project, temp, node, env):
 
     env['LOCALAPPDATA'] = str(temp / 'AppData')
     env['SENZIO_TEST_PATH'] = str(temp)
-    managed = Path(env['LOCALAPPDATA']) / 'Senzio' / 'node24'
+    managed = Path(env['LOCALAPPDATA']) / 'Senzio' / 'node26'
     shutil.copytree(node.parent, managed)
 
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, 'Environment', access=winreg.KEY_READ | winreg.KEY_WRITE) as key:
@@ -65,23 +65,34 @@ def check_windows(project, temp, node, env):
 
 def check_linux(project, temp, node, env):
     env['XDG_DATA_HOME'] = str(temp / 'data')
-    managed = Path(env['XDG_DATA_HOME']) / 'senzio' / 'node24'
+    managed = Path(env['XDG_DATA_HOME']) / 'senzio' / 'node26'
     managed.parent.mkdir(parents=True)
     managed.symlink_to(node.parent.parent, target_is_directory=True)
+    previous = managed.with_name('node24')
+    bin_dir = Path.home() / '.local' / 'bin'
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    legacy_links = []
     try:
+        for tool in ('node', 'npm', 'npx'):
+            link = bin_dir / tool
+            if not link.exists() and not link.is_symlink():
+                link.symlink_to(previous / 'bin' / tool)
+                legacy_links.append(link)
         check_setup(project, env)
+        for link in legacy_links:
+            assert link.readlink() == managed / 'bin' / link.name, 'Le lien Node 24 doit pointer vers Node 26'
     finally:
         for tool in ('node', 'npm', 'npx'):
-            link = Path.home() / '.local' / 'bin' / tool
-            if link.is_symlink() and link.readlink() == managed / 'bin' / tool:
+            link = bin_dir / tool
+            if link.is_symlink() and link.readlink() in (managed / 'bin' / tool, previous / 'bin' / tool):
                 link.unlink()
 
 
 def main():
     env = os.environ.copy()
-    node = Path(env['SENZIO_TEST_NODE24'])
+    node = Path(env['SENZIO_TEST_NODE26'])
     active_node = subprocess.check_output(['node', '--version'], text=True).strip()
-    assert not active_node.startswith('v24.'), 'Le scénario doit démarrer avec un ancien Node'
+    assert not active_node.startswith('v26.'), 'Le scénario doit démarrer avec un ancien Node'
     subprocess.run(['docker', 'compose', 'version'], check=True)
 
     with TemporaryDirectory() as directory:

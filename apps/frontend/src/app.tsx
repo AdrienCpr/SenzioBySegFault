@@ -1,5 +1,9 @@
+import { useMemo } from 'preact/hooks'
 import { useAuth } from './auth/useAuth.ts'
-import { isAuthConfigured } from './auth/msal.ts'
+import { apiRequest, isAuthConfigured, msal } from './auth/msal.ts'
+import { Messenger } from './chat/Messenger.tsx'
+import { createChatApi } from './chat/chat-api.ts'
+import { Ambience, Logo } from './chat/visuals.tsx'
 import './app.css'
 
 function MicrosoftLogo() {
@@ -15,58 +19,62 @@ function MicrosoftLogo() {
 
 export function App() {
   const { ready, account, error, login, logout } = useAuth()
+  const identity = useMemo(() => account && {
+    id: account.homeAccountId,
+    name: account.name ?? account.username,
+    email: account.username,
+  }, [account])
+  const api = useMemo(() => {
+    const address = import.meta.env.VITE_SENZIO_API_BASE_URL
+    const request = apiRequest
+    if (!account || !address || !request) return undefined
+
+    try {
+      const url = new URL(address, location.origin)
+      const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+      if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) ||
+        url.username || url.password || url.search || url.hash) return undefined
+      return createChatApi(url, async () => {
+        const result = await msal.acquireTokenSilent({ ...request, account })
+        return result.accessToken
+      })
+    } catch {
+      return undefined
+    }
+  }, [account])
+
+  if (identity) return <Messenger key={identity.id} identity={identity} api={api} error={error} logout={logout} />
 
   if (!ready) {
     return (
-      <main class="shell">
+      <main class="auth-shell">
+        <Ambience />
         <div class="spinner" role="status" aria-label="Chargement" />
       </main>
     )
   }
 
-  if (account) {
-    const initials = (account.name ?? account.username)
-      .split(/[\s@.]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((s) => s[0]!.toUpperCase())
-      .join('')
-
-    return (
-      <main class="shell">
-        <section class="card">
-          <div class="avatar" aria-hidden="true">{initials}</div>
-          <h1>Bonjour {account.name?.split(' ')[0] ?? ''} 👋</h1>
-          <p class="muted">Vous êtes connecté en tant que</p>
-          <p class="email">{account.username}</p>
-          <button type="button" class="btn btn-secondary" onClick={logout}>
-            Se déconnecter
-          </button>
-        </section>
-      </main>
-    )
-  }
-
   return (
-    <main class="shell">
-      <section class="card">
-        <div class="brand">Senzio</div>
-        <h1>Bienvenue</h1>
-        <p class="muted">Connectez-vous avec votre compte Microsoft pour accéder à l'application.</p>
+    <main class="auth-shell">
+      <Ambience />
+      <section class="panel auth-card">
+        <div class="brand"><Logo /><span>Senzio</span></div>
+        <h1>Bienvenue sur Senzio</h1>
+        <p class="muted">Connecte-toi pour accéder à la messagerie.</p>
 
-        <button type="button" class="btn btn-ms" onClick={login} disabled={!isAuthConfigured}>
+        <button type="button" class="button microsoft-button" onClick={login} disabled={!isAuthConfigured}>
           <MicrosoftLogo />
           Se connecter avec Microsoft
         </button>
 
         {!isAuthConfigured && (
-          <p class="alert" role="alert">
+          <p class="auth-alert" role="alert">
             Configuration manquante : renseignez <code>VITE_AZURE_CLIENT_ID</code> et{' '}
             <code>VITE_AZURE_TENANT_ID</code> dans <code>.env</code>.
           </p>
         )}
         {error && (
-          <p class="alert" role="alert">
+          <p class="auth-alert" role="alert">
             {error}
           </p>
         )}

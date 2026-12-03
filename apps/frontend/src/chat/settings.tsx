@@ -1,0 +1,131 @@
+import { useState } from 'preact/hooks'
+import { accents } from './local-chat.ts'
+import type { Identity, Member, Preferences, PresenceVisibility, TextSize } from './local-chat.ts'
+import { Avatar, Icon } from './visuals.tsx'
+import type { IconName } from './visuals.tsx'
+
+type SettingsTab = 'profile' | 'appearance' | 'account' | 'privacy'
+
+const tabs: { key: SettingsTab; title: string; icon: IconName }[] = [
+  { key: 'profile', title: 'Mon profil', icon: 'user' },
+  { key: 'appearance', title: 'Apparence', icon: 'palette' },
+  { key: 'account', title: 'Compte et sécurité', icon: 'lock' },
+  { key: 'privacy', title: 'Confidentialité', icon: 'shield' },
+]
+
+export function Settings({ identity, preferences, me, onChange, onBack, onLogout }: {
+  identity: Identity
+  preferences: Preferences
+  me: Member
+  onChange: (patch: Partial<Preferences>) => void
+  onBack: () => void
+  onLogout: () => void
+}) {
+  const [tab, setTab] = useState<SettingsTab>('profile')
+  const [feedback, setFeedback] = useState('')
+
+  function switchTab(next: SettingsTab) {
+    setFeedback('')
+    setTab(next)
+  }
+
+  return <main class="panel settings" aria-label="Paramètres">
+    <aside class="settings-nav">
+      <button type="button" class="button back-button" onClick={onBack}><Icon name="arrowLeft" /> Messagerie</button>
+      <h2>Paramètres</h2>
+      <nav aria-label="Sections des paramètres">
+        {tabs.map((item) => <button key={item.key} type="button" aria-pressed={tab === item.key}
+          class="settings-tab" onClick={() => switchTab(item.key)}><Icon name={item.icon} />{item.title}</button>)}
+      </nav>
+    </aside>
+    <section class="settings-main">
+      {tab === 'profile' && <div class="settings-section">
+        <h1>Mon profil</h1>
+        <p class="settings-subtitle">Ton nom et ton adresse viennent de ta connexion.</p>
+        <div class="profile-preview">
+          <div class="profile-banner" />
+          <div class="profile-preview-body">
+            <Avatar member={me} size="large" presence={preferences.presenceVisibility !== 'hidden'} />
+            <div class="min-width"><strong>{me.name}</strong><span>{identity.email}</span></div>
+          </div>
+        </div>
+      </div>}
+
+      {tab === 'appearance' && <div class="settings-section">
+        <h1>Apparence</h1>
+        <p class="settings-subtitle">Choisis le style de ta messagerie.</p>
+        <div class="settings-box settings-row">
+          <strong>Thème</strong>
+          <button type="button" class="button" aria-pressed={preferences.theme === 'light'}
+            onClick={() => onChange({ theme: preferences.theme === 'dark' ? 'light' : 'dark' })}>
+            <Icon name={preferences.theme === 'dark' ? 'sun' : 'moon'} />
+            {preferences.theme === 'dark' ? 'Activer le mode clair' : 'Activer le mode sombre'}
+          </button>
+        </div>
+        <fieldset class="settings-box">
+          <legend>Couleur d’accent</legend>
+          <div class="accent-options">
+            {accents.map((accent) => <label class="accent-option" key={accent.value}>
+              <input type="radio" name="accent" value={accent.value} checked={preferences.accent === accent.value}
+                onChange={() => { onChange({ accent: accent.value }); setFeedback('Couleur enregistrée.') }} />
+              <span class={`swatch swatch-${accent.value}`}><Icon name="check" /></span>
+              {accent.label}
+            </label>)}
+          </div>
+        </fieldset>
+        <div class="settings-box">
+          <label class="field">Taille du texte
+            <select value={preferences.textSize} onChange={(event) => {
+              onChange({ textSize: event.currentTarget.value as TextSize })
+              setFeedback('Taille enregistrée.')
+            }}>
+              <option value="small">Petite</option><option value="medium">Standard</option><option value="large">Grande</option>
+            </select>
+          </label>
+          <div class="appearance-preview"><span class="bubble">Bonjour ! Un aperçu de tes messages.</span></div>
+        </div>
+        <p class="settings-feedback" role="status">{feedback}</p>
+      </div>}
+
+      {tab === 'account' && <div class="settings-section">
+        <h1>Compte et sécurité</h1>
+        <p class="settings-subtitle">{identity.email}</p>
+        <div class="settings-box">
+          <h2><Icon name="monitor" /> Sessions</h2>
+          <div class="settings-row">
+            <div><strong>Ce navigateur</strong><small>Session Senzio actuelle</small></div>
+            <button type="button" class="button button-danger" onClick={onLogout}><Icon name="logout" /> Se déconnecter ici</button>
+          </div>
+          <p>Le portail Microsoft permet de consulter les connexions récentes et d’utiliser « Se déconnecter partout ».</p>
+          <div class="button-row">
+            <a class="button" href="https://mysignins.microsoft.com/" target="_blank" rel="noopener noreferrer">
+              Voir l’activité récente <Icon name="external" />
+            </a>
+            <a class="button" href="https://myaccount.microsoft.com/" target="_blank" rel="noopener noreferrer">
+              Gérer mes sessions Microsoft <Icon name="external" />
+            </a>
+          </div>
+        </div>
+      </div>}
+
+      {tab === 'privacy' && <div class="settings-section">
+        <h1>Confidentialité</h1>
+        <p class="settings-subtitle">Choisis qui pourra voir ta présence dans Senzio.</p>
+        <div class="settings-box">
+          <label class="field">Qui peut voir mon statut en ligne ?
+            <select value={preferences.presenceVisibility} onChange={(event) => {
+              onChange({ presenceVisibility: event.currentTarget.value as PresenceVisibility })
+              setFeedback('Préférence enregistrée sur ce navigateur.')
+            }}>
+              <option value="all">Tous les utilisateurs de Senzio</option>
+              <option value="conversations">Membres de mes conversations</option>
+              <option value="hidden">Personne</option>
+            </select>
+          </label>
+          <p>La préférence est enregistrée sur ce navigateur. Elle s’appliquera quand le service de présence sera connecté.</p>
+        </div>
+        <p class="settings-feedback" role="status">{feedback}</p>
+      </div>}
+    </section>
+  </main>
+}

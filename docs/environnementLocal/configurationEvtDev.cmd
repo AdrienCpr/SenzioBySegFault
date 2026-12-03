@@ -46,7 +46,7 @@ fi
 
 user_bin="$HOME/.local/bin"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}"
-node_dir="$data_dir/senzio/node24"
+node_dir="$data_dir/senzio/node26"
 scratch=$(mktemp -d)
 node_staging=
 trap 'rm -rf -- "$scratch"; if [[ -n $node_staging ]]; then rm -rf -- "$node_staging"; fi' EXIT
@@ -90,7 +90,7 @@ ensure_download_tools() {
 }
 
 node_ready() {
-  node -e 'process.exit(/^24\.\d+\.\d+$/.test(process.version.slice(1)) ? 0 : 1)' >/dev/null 2>&1 &&
+  node -e 'process.exit(/^26\.\d+\.\d+$/.test(process.version.slice(1)) ? 0 : 1)' >/dev/null 2>&1 &&
     npm --version >/dev/null 2>&1
 }
 
@@ -105,19 +105,19 @@ if ! node_ready; then
       *) fail "L'installation automatique de Node.js exige Linux x86_64 ou ARM64." ;;
     esac
     ensure_download_tools node
-    printf 'Installation de Node.js 24 LTS et npm...\n'
-    node_release=https://nodejs.org/dist/latest-v24.x
+    printf 'Installation de Node.js 26 LTS et npm...\n'
+    node_release=https://nodejs.org/dist/latest-v26.x
     download "$node_release/SHASUMS256.txt" "$scratch/node-checksums"
-    read -r checksum archive < <(awk -v arch="$node_arch" '$2 ~ "^node-v24\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.gz$" {print $1, $2; exit}' "$scratch/node-checksums") ||
-      fail 'Archive Node.js 24 introuvable.'
+    read -r checksum archive < <(awk -v arch="$node_arch" '$2 ~ "^node-v26\\.[0-9]+\\.[0-9]+-linux-" arch "\\.tar\\.gz$" {print $1, $2; exit}' "$scratch/node-checksums") ||
+      fail 'Archive Node.js 26 introuvable.'
     version=${archive%%-linux-*}
     download "https://nodejs.org/dist/${version#node-}/$archive" "$scratch/$archive"
     (cd -- "$scratch"; printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -)
     mkdir -p -- "${node_dir%/*}"
-    node_staging=$(mktemp -d "${node_dir%/*}/.node24.XXXXXXXX")
+    node_staging=$(mktemp -d "${node_dir%/*}/.node26.XXXXXXXX")
     tar -xzf "$scratch/$archive" --strip-components=1 -C "$node_staging"
-    [[ -x $node_staging/bin/node && -x $node_staging/bin/npm ]] || fail 'Archive Node.js 24 incomplete.'
-    (export PATH="$node_staging/bin:$PATH"; node_ready) || fail 'Archive Node.js 24 ou npm inutilisable sur ce poste.'
+    [[ -x $node_staging/bin/node && -x $node_staging/bin/npm ]] || fail 'Archive Node.js 26 incomplete.'
+    (export PATH="$node_staging/bin:$PATH"; node_ready) || fail 'Archive Node.js 26 ou npm inutilisable sur ce poste.'
     mv -T -- "$node_staging" "$node_dir"
     node_staging=
   fi
@@ -126,12 +126,16 @@ if ! node_ready; then
   node_ready || fail 'Node.js ou npm indisponible apres installation.'
   mkdir -p -- "$user_bin"
   for tool in node npm npx; do
-    if [[ -x $node_dir/bin/$tool && ! -e $user_bin/$tool && ! -L $user_bin/$tool ]]; then
-      ln -s -- "$node_dir/bin/$tool" "$user_bin/$tool"
+    link="$user_bin/$tool"
+    [[ -x $node_dir/bin/$tool ]] || continue
+    if [[ -L $link && $(readlink -- "$link") == "$data_dir/senzio/node24/bin/$tool" ]]; then
+      ln -sfn -- "$node_dir/bin/$tool" "$link"
+    elif [[ ! -e $link && ! -L $link ]]; then
+      ln -s -- "$node_dir/bin/$tool" "$link"
     fi
   done
   printf 'Dans votre terminal de developpement, verifier la version avec node --version.\n'
-  printf 'Si un ancien Node reste prioritaire, activer Node.js 24 dans ce terminal :\n'
+  printf 'Si un ancien Node reste prioritaire, activer Node.js 26 dans ce terminal :\n'
   printf '  export PATH=%q:"$PATH"\n' "$node_dir/bin"
 fi
 
@@ -238,7 +242,7 @@ function Install-Uv {
 
 function Test-Node {
   try {
-    & node.exe -e "process.exit(/^24\.\d+\.\d+$/.test(process.version.slice(1)) ? 0 : 1)" *> $null
+    & node.exe -e "process.exit(/^26\.\d+\.\d+$/.test(process.version.slice(1)) ? 0 : 1)" *> $null
     if ($LASTEXITCODE -ne 0) { return $false }
     & npm.cmd --version *> $null
     return ($LASTEXITCODE -eq 0)
@@ -285,7 +289,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UInt
 
 function Set-UpNode {
   if (Test-Node) { return }
-  $nodeRelativePath = 'Senzio\node24'
+  $nodeRelativePath = 'Senzio\node26'
   $nodeDir = Join-Path $env:LOCALAPPDATA $nodeRelativePath
   $env:Path = "$nodeDir;$env:Path"
   if (-not (Test-Path -LiteralPath (Join-Path $nodeDir 'node.exe') -PathType Leaf) -or
@@ -294,18 +298,18 @@ function Set-UpNode {
     if (Test-Path -LiteralPath $nodeDir) {
       throw "Installation Node.js incomplete. Renommer '$nodeDir' puis relancer le script."
     }
-    Write-Host 'Installation de Node.js 24 LTS et npm...'
+    Write-Host 'Installation de Node.js 26 LTS et npm...'
     $arch = switch ($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE | Where-Object { $_ } | Select-Object -First 1) {
       'AMD64' { 'x64' }
       'ARM64' { 'arm64' }
       default { throw 'Architecture Windows prise en charge : x64 ou ARM64.' }
     }
-    $release = 'https://nodejs.org/dist/latest-v24.x'
+    $release = 'https://nodejs.org/dist/latest-v26.x'
     $hashes = (Invoke-WebRequest -UseBasicParsing "$release/SHASUMS256.txt").Content
-    $entry = [regex]::Match($hashes, "(?m)^([0-9a-f]{64})\s+(node-v24\.\d+\.\d+-win-$arch\.zip)\s*$")
-    if (-not $entry.Success) { throw 'Archive Node.js 24 introuvable.' }
+    $entry = [regex]::Match($hashes, "(?m)^([0-9a-f]{64})\s+(node-v26\.\d+\.\d+-win-$arch\.zip)\s*$")
+    if (-not $entry.Success) { throw 'Archive Node.js 26 introuvable.' }
     $archiveName = $entry.Groups[2].Value
-    $temp = Join-Path (Split-Path -Parent $nodeDir) ('.node24-' + [guid]::NewGuid())
+    $temp = Join-Path (Split-Path -Parent $nodeDir) ('.node26-' + [guid]::NewGuid())
     [IO.Directory]::CreateDirectory($temp) | Out-Null
     try {
       $archive = Join-Path $temp $archiveName
@@ -322,7 +326,7 @@ function Set-UpNode {
         if (-not (Test-Path -LiteralPath (Join-Path $expanded 'node.exe') -PathType Leaf) -or
             -not (Test-Path -LiteralPath (Join-Path $expanded 'npm.cmd') -PathType Leaf) -or
             -not (Test-Node)) {
-          throw 'Archive Node.js 24 ou npm inutilisable sur ce poste.'
+          throw 'Archive Node.js 26 ou npm inutilisable sur ce poste.'
         }
       } finally { $env:Path = $nodePath }
       [IO.Directory]::Move($expanded, $nodeDir)
@@ -333,7 +337,7 @@ function Set-UpNode {
   if (-not (Test-Node)) { throw 'Node.js ou npm indisponible apres installation.' }
   Set-UserNodePath $nodeDir
   Write-Host 'Dans votre terminal de developpement, verifier la version avec node --version.'
-  Write-Host 'Si un ancien Node reste prioritaire, activer Node.js 24 dans ce terminal :'
+  Write-Host 'Si un ancien Node reste prioritaire, activer Node.js 26 dans ce terminal :'
   Write-Host ('  CMD        set "PATH=%LOCALAPPDATA%\{0};%PATH%"' -f $nodeRelativePath)
   Write-Host ('  PowerShell $env:Path = "$env:LOCALAPPDATA\{0};$env:Path"' -f $nodeRelativePath)
 }

@@ -1,13 +1,20 @@
 // Test d'intégration des routes REST de CHAT-01 : nécessite PostgreSQL, comme rooms-access.test.ts.
 //   TEST_DATABASE_URL=postgres://senzio:senzio@localhost:5432/senzio npm test
-// L'utilisateur courant est passé dans l'en-tête de test x-user (l'authentification est testée par AUTH-02).
+// Le jeton de test est directement l'id de l'utilisateur (la vérification Entra est testée par AUTH-02).
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { migrate } from '../src/db/migrate.js';
+import { AuthError, type Authenticate } from '../src/entrypoints/index.js';
+import type { Utilisateur } from '../src/modules/identity/index.js';
 
 const url = process.env.TEST_DATABASE_URL;
+
+const authenticate: Authenticate = async (token) => {
+  if (!token) throw new AuthError(401, 'invalid_token', 'Jeton absent.');
+  return { user: { id: token } as Utilisateur };
+};
 
 describe.skipIf(!url)('routes /api/v1/conversations (CHAT-01)', () => {
   const pool = new pg.Pool({ connectionString: url });
@@ -21,7 +28,7 @@ describe.skipIf(!url)('routes /api/v1/conversations (CHAT-01)', () => {
     } finally {
       client.release();
     }
-    app = buildApp({ db: pool, currentUserId: (request) => String(request.headers['x-user']) });
+    app = buildApp({ db: pool, authenticate, rateLimit: { max: 10_000, timeWindow: '1 minute' } });
   });
 
   // Les routes valident leurs transactions : on supprime ce que le test a créé.
@@ -58,15 +65,14 @@ describe.skipIf(!url)('routes /api/v1/conversations (CHAT-01)', () => {
   }
 
   function call(userId: string, method: 'GET' | 'POST', path: string, payload?: object) {
-    return app.inject({ method, url: `/api/v1${path}`, headers: { 'x-user': userId }, payload });
+    return app.inject({ method, url: `/api/v1${path}`, headers: { authorization: `Bearer ${userId}` }, payload });
   }
 
   const ids = (body: { items: Array<{ id: string }> }) => body.items.map((item) => item.id);
 
-  it("n'expose aucune route métier sans authentification", async () => {
-    const sansAuth = buildApp();
-    expect((await sansAuth.inject({ url: '/api/v1/conversations' })).statusCode).toBe(404);
-    await sansAuth.close();
+  it('exige un jeton', async () => {
+    const reponse = await app.inject({ url: '/api/v1/conversations' });
+    expect(reponse.statusCode).toBe(401);
   });
 
   describe('POST /conversations', () => {
