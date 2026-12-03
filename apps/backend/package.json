@@ -29,6 +29,7 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
     "@types/node": "^24.19.4",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
