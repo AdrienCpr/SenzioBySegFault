@@ -1,6 +1,9 @@
 # Senzio V1 – Catalogue des endpoints REST
 
 > **Statut : proposition déduite de l'architecture.**
+>
+> **Référence de contrat :** pour `GET /conversations` (C1), `POST /conversations` (C2) et `GET /conversations/{id}/messages` (G1), `apps/backend/openapi/openapi.yaml` fait foi (pagination, codes d'erreur, UUID). Les autres routes restent des propositions.
+
 ## 1. Conventions générales
 
 | Sujet | Convention |
@@ -8,7 +11,7 @@
 | **Base URL** | `https://segfault.isen.fedyna.fr/api/v1` (staging : même schéma sur le domaine de staging) ⚠️ préfixe à confirmer |
 | **Authentification** | `Authorization: Bearer <jeton d'accès Entra>`, obtenu côté navigateur par MSAL (OIDC code + PKCE, F01). L'API valide signature, issuer, audience et expiration. L'identité est résolue par `(entra_tenant_id, entra_object_id)`. Il n'existe **pas** d'endpoint de login côté REST. |
 | **Droits** | Contrôlés par le module concerné sur chaque conversation ou fichier. Une conversation n'est accessible qu'à ses membres (paire privée ou adhésion active), y compris pour un administrateur de la plateforme. |
-| **Identifiants** | `{id}` = identifiant technique de l'entité (type à confirmer, ex. UUID). |
+| **Identifiants** | `{id}` = identifiant technique de l'entité (UUID). |
 | **Pagination** | Par curseur : `limit` (défaut 50, max 100) + `before` / `after` (identifiant de l'élément repère). Réponse : `{ items: [...], next_cursor }`. ⚠️ |
 | **Idempotence** | `POST /conversations/{id}/messages` exige `client_send_id` ; le couple `(auteur_id, client_send_id)` est unique, un renvoi ne crée pas de doublon. |
 | **Erreurs** | `400` paramètre invalide · `401` jeton absent/invalide · `403` droit insuffisant · `404` ressource absente ou non visible · `409` conflit (contrainte d'unicité, propriétaire, etc.) · `413` fichier trop gros · `415` type de fichier refusé · `429` limitation de débit (Traefik). |
@@ -93,14 +96,14 @@ Légende des paramètres : **Path** = dans l'URL · **Query** = chaîne de requ�
 | --- | --- | --- | --- | --- |
 | C1 | `GET /conversations` | **Query** : `type` (`privee`\|`groupe`), `archived` (bool, défaut `false`), `limit`, `after` | `200` conversations avec dernier message, compteur de non-lus (via suivi) | Seules les conversations où je suis dans la paire ou membre actif. |
 | C2 | `POST /conversations` | **Body** : `type`* ; si `privee` : `participant_id`* ; si `groupe` : `titre`*, `member_ids[]` | `201` conversation créée (ou `200` si la paire privée existe déjà) | Privée : 2 utilisateurs distincts, paire ordonnée unique même après archivage. Groupe : `titre` obligatoire, le créateur devient `proprietaire`. |
-| C3 | `GET /conversations/{id}` | **Path** : `id`* | `200` conversation : `type`, `titre?`, `createur_id`, `cree_le`, `archive_le?`, participants | Membre ou participant de la paire. |
+| C3 | `GET /conversations/{id}` | **Path** : `id`* | `200` conversation : `type`, `titre?`, `creee_par_id`, `creee_le`, `archivee_le?`, participants | Membre ou participant de la paire. |
 | C4 | `PATCH /conversations/{id}` | **Path** : `id`* · **Body** : `titre` | `200` conversation | Groupe uniquement ; propriétaire ou admin du groupe. |
-| C5 ⚠️ | `PUT /conversations/{id}/archive` | **Path** : `id`* | `204` | Pose `archive_le`. Propriétaire/admin pour un groupe ; participant pour une privée. |
+| C5 ⚠️ | `PUT /conversations/{id}/archive` | **Path** : `id`* | `204` | Pose `archivee_le`. Propriétaire/admin pour un groupe ; participant pour une privée. |
 | C6 ⚠️ | `DELETE /conversations/{id}/archive` | **Path** : `id`* | `204` | Réouvre la conversation. |
-| M1 | `GET /conversations/{id}/members` | **Path** : `id`* · **Query** : `include_former` (bool, défaut `false`), `limit`, `after` | `200` adhésions : `user_id`, `role`, `entre_le`, `sorti_le?` | Groupe uniquement. Membre actif. |
+| M1 | `GET /conversations/{id}/members` | **Path** : `id`* · **Query** : `include_former` (bool, défaut `false`), `limit`, `after` | `200` adhésions : `user_id`, `role`, `entree_le`, `sortie_le?` | Groupe uniquement. Membre actif. |
 | M2 | `POST /conversations/{id}/members` | **Path** : `id`* · **Body** : `user_ids[]`* | `201` adhésions créées | Propriétaire ou admin. Une seule adhésion ouverte par utilisateur et groupe (`409` sinon). Une réadhésion ouvre une nouvelle période : l'historique visible repart de la dernière entrée. |
 | M3 | `PATCH /conversations/{id}/members/{userId}` | **Path** : `id`*, `userId`* · **Body** : `role`* (`admin`\|`membre`) | `200` adhésion | Propriétaire (ou admin selon politique à confirmer). Le rôle `proprietaire` ne se change que par M5. |
-| M4 | `DELETE /conversations/{id}/members/{userId}` | **Path** : `id`*, `userId`* | `204` (pose `sorti_le`) | Quitter (soi-même) ou retirer un membre (propriétaire/admin). Le propriétaire doit d'abord transférer (M5), sinon `409`. Le groupe est verrouillé dans la transaction. |
+| M4 | `DELETE /conversations/{id}/members/{userId}` | **Path** : `id`*, `userId`* | `204` (pose `sortie_le`) | Quitter (soi-même) ou retirer un membre (propriétaire/admin). Le propriétaire doit d'abord transférer (M5), sinon `409`. Le groupe est verrouillé dans la transaction. |
 | M5 | `POST /conversations/{id}/ownership` | **Path** : `id`* · **Body** : `new_owner_id`* | `200` | Propriétaire actuel uniquement ; la cible doit être membre actif. Un propriétaire actif exactement. |
 | S1 | `GET /conversations/{id}/follow` | **Path** : `id`* | `200` `{ dernier_message_lu_id?, notifications_actives }` | Mon suivi uniquement (un par utilisateur et conversation). |
 | S2 | `PATCH /conversations/{id}/follow` | **Path** : `id`* · **Body** : `last_read_message_id`, `notifications_actives` | `200` suivi | Le repère doit appartenir à la même conversation et ne peut **qu'avancer** (message plus récent) ; un repère en retard est ignoré sans erreur. |
@@ -109,7 +112,7 @@ Légende des paramètres : **Path** = dans l'URL · **Query** = chaîne de requ�
 
 | # | Endpoint | Paramètres | Réponse | Droits / règles |
 | --- | --- | --- | --- | --- |
-| G1 | `GET /conversations/{id}/messages` | **Path** : `id`* · **Query** : `limit`, `before` (id message, pages plus anciennes), `after` (id message, rattrapage après coupure Socket.IO) | `200` messages : `id`, `auteur_id`, `texte?`, `reponse_a_id?`, `mentions[]`, `reactions` (agrégées), `pieces_jointes[]`, `envoye_le`, `modifie_le?`, `retire_le?` | Dans un groupe, historique visible **à partir de la dernière entrée** du membre (pièces jointes comprises). Un message retiré garde sa position, sans contenu. |
+| G1 | `GET /conversations/{id}/messages` | **Path** : `id`* · **Query** : `limit`, `before` (id message, pages plus anciennes), `after` (id message, rattrapage après coupure Socket.IO) | `200` messages : `id`, `auteur_id`, `texte?`, `repond_a_id?`, `mentions[]`, `reactions` (agrégées), `pieces_jointes[]`, `envoye_le`, `modifie_le?`, `retire_le?` | Dans un groupe, historique visible **à partir de la dernière entrée** du membre (pièces jointes comprises). Un message retiré garde sa position, sans contenu. |
 | G2 | `POST /conversations/{id}/messages` | **Path** : `id`* · **Body** : `client_send_id`*, `texte?`, `reply_to_id?`, `mention_user_ids[]?`, `file_ids[]?` | `201` message (ou `200` avec le message existant en cas de renvoi) | `texte` **ou** au moins une pièce jointe validée requis. `reply_to_id` : message antérieur visible de la **même** conversation. Mentions : membres de la conversation, une fois par message. `file_ids` : fichiers `piece_jointe` validés, téléversés par moi, non encore rattachés ; rattachement dans la même transaction. Diffusion Socket.IO aux membres connectés. |
 | G3 | `GET /messages/{messageId}` | **Path** : `messageId`* | `200` message | Accès à la conversation et message visible. |
 | G4 | `PATCH /messages/{messageId}` | **Path** : `messageId`* · **Body** : `texte`* | `200` message (renseigne `modifie_le`) | Auteur uniquement, message non retiré. |
@@ -124,9 +127,9 @@ Légende des paramètres : **Path** = dans l'URL · **Query** = chaîne de requ�
 
 | # | Endpoint | Paramètres | Réponse | Droits / règles |
 | --- | --- | --- | --- | --- |
-| F1 | `POST /files` | **Body** `multipart/form-data` : `file`* (binaire), `usage`* (`avatar`\|`piece_jointe`), `conversation_id` (requis si `piece_jointe`) | `201` fichier : `id`, `usage`, `etat`, `nom_origine`, `type_mime`, `taille` | Pour `piece_jointe` : droit de publier dans la conversation (vérifié auprès de Salons et messages, F09). Contrôle de taille (`413`) et de type (`415`). Octets envoyés au bucket privé (F10), métadonnées en PostgreSQL. État `en_attente` puis `valide` (ou `refuse`). |
+| F1 | `POST /files` | **Body** `multipart/form-data` : `file`* (binaire), `usage`* (`avatar`\|`piece_jointe`), `conversation_id` (requis si `piece_jointe`) | `201` fichier : `id`, `usage`, `etat`, `nom_original`, `type_mime`, `taille_octets` | Pour `piece_jointe` : droit de publier dans la conversation (vérifié auprès de Salons et messages, F09). Contrôle de taille (`413`) et de type (`415`). Octets envoyés au bucket privé (F10), métadonnées en PostgreSQL. État `en_attente` puis `valide` (ou `refuse`). |
 | F2 | `GET /files/{fileId}` | **Path** : `fileId`* | `200` métadonnées (sans clé d'objet) | Téléverseur, ou accès au message rattaché ; avatar courant : tout authentifié. |
-| F3 | `GET /files/{fileId}/download` | **Path** : `fileId`* | `200` `{ url, expires_at }` (URL signée courte vers Cloud Storage) | Accès au message rattaché (et message non retiré) ou fichier = avatar courant. Le navigateur télécharge ensuite **directement** auprès de Cloud Storage. |
+| F3 | `GET /files/{fileId}/download` | **Path** : `fileId`* | `200` `{ url, expires_at }` (URL signée courte vers Cloud Storage) | Fichier à l'état `valide` (`etat = valide`, sinon `404`) **et** accès au message rattaché (message non retiré), ou fichier = avatar courant. Le navigateur télécharge ensuite **directement** auprès de Cloud Storage. |
 | F4 | `DELETE /files/{fileId}` | **Path** : `fileId`* | `204` (état `retire`) | Téléverseur uniquement. |
 
 ### 3.5 Appels et QoS

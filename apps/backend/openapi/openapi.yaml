@@ -74,7 +74,7 @@ paths:
         Uniquement les conversations dont je suis participant (paire privée) ou membre actif (groupe).
 
         **Ordre stable** : `(derniere_activite DESC, id DESC)`. `derniere_activite` est la date d'envoi du dernier message
-        visible de la conversation, ou `cree_le` si elle n'a aucun message visible. L'identifiant départage deux dates identiques.
+        visible de la conversation, ou `creee_le` si elle n'a aucun message visible. L'identifiant départage deux dates identiques.
 
         **Pagination** : `cursor` est opaque (il encode la clé d'ordre et l'identifiant de la dernière conversation de la page).
         Le client le copie depuis `next_cursor` sans l'interpréter. `next_cursor` vaut `null` sur la dernière page.
@@ -127,7 +127,7 @@ paths:
 
         **`privee`** : conversation entre l'utilisateur courant et `participant_id` (un autre utilisateur actif).
         La paire est ordonnée et unique, **même après archivage**. Si elle existe déjà, la conversation existante est
-        renvoyée avec `200`, telle quelle : une conversation archivée reste archivée (`archive_le` renseigné).
+        renvoyée avec `200`, telle quelle : une conversation archivée reste archivée (`archivee_le` renseigné).
         Deux créations simultanées de la même paire donnent une seule conversation (`201` puis `200`).
 
         **`groupe`** : `titre` est obligatoire. Le créateur devient `proprietaire` et reçoit une adhésion ouverte.
@@ -150,10 +150,10 @@ paths:
             examples:
               privee:
                 summary: Conversation privée
-                value: { type: privee, participant_id: usr_bob }
+                value: { type: privee, participant_id: 3f2b8c1e-5a47-4d9e-9b6a-1c7e2d4f8a10 }
               groupe:
                 summary: Groupe avec deux membres
-                value: { type: groupe, titre: Projet CIR, member_ids: [usr_bob, usr_clara] }
+                value: { type: groupe, titre: Projet CIR, member_ids: [3f2b8c1e-5a47-4d9e-9b6a-1c7e2d4f8a10, 8d1e6a47-2b3c-4f50-a9d7-5e0c1b2f3a64] }
       responses:
         '200':
           description: La paire privée existait déjà, conversation existante renvoyée
@@ -171,7 +171,8 @@ paths:
               schema: { $ref: '#/components/schemas/Conversation' }
         '400':
           description: |
-            Corps invalide : `type` absent ou inconnu, `titre` absent ou vide pour un groupe, `participant_id` absent,
+            Corps invalide : `type` absent ou inconnu, `titre` absent, vide ou composé uniquement d'espaces pour un groupe,
+            `participant_id` ou un identifiant de `member_ids` qui n'est pas un UUID, `participant_id` absent,
             ou `participant_id` égal à l'utilisateur courant (`code: invalid_participant`).
           content:
             application/json:
@@ -233,7 +234,7 @@ paths:
         ## Fenêtre de visibilité
 
         - **Conversation privée** : tous les messages de la conversation sont visibles par les deux participants.
-        - **Groupe** : seuls les messages avec `envoye_le >=` la date d'entrée (`entre_le`) de la **dernière adhésion**
+        - **Groupe** : seuls les messages avec `envoye_le >=` la date d'entrée (`entree_le`) de la **dernière adhésion**
           du membre sont visibles, pièces jointes comprises. Cette borne s'applique aux messages renvoyés **et** au curseur.
           Remonter dans l'historique s'arrête à la borne : `has_more` vaut `false` quand elle est atteinte.
           Exemple : Bob entre lundi, quitte mercredi, revient vendredi. Il ne voit que les messages envoyés depuis vendredi,
@@ -253,13 +254,13 @@ paths:
           description: |
             Identifiant d'un message visible de cette conversation : renvoie les messages antérieurs.
             Exclusif avec `after`.
-          schema: { type: string, minLength: 1 }
+          schema: { type: string, format: uuid }
         - name: after
           in: query
           description: |
             Identifiant d'un message visible de cette conversation : renvoie les messages postérieurs.
             Exclusif avec `before`.
-          schema: { type: string, minLength: 1 }
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: Page de messages, dans l'ordre `(envoye_le, id)` croissant
@@ -268,6 +269,7 @@ paths:
               schema: { $ref: '#/components/schemas/MessagePage' }
         '400':
           description: |
+            `id`, `before` ou `after` qui n'est pas un UUID (`code: FST_ERR_VALIDATION`, rejeté avant toute requête SQL),
             `limit` invalide, `before` et `after` fournis ensemble (`code: cursor_conflict`),
             ou curseur inconnu, d'une autre conversation ou non visible (`code: invalid_cursor`).
           content:
@@ -305,7 +307,7 @@ components:
       in: path
       required: true
       description: Identifiant de la conversation.
-      schema: { type: string }
+      schema: { type: string, format: uuid }
     Limit:
       name: limit
       in: query
@@ -359,6 +361,7 @@ components:
         type: { type: string, const: privee }
         participant_id:
           type: string
+          format: uuid
           description: Identifiant de l'autre utilisateur. Doit différer de l'utilisateur courant.
     CreateGroupConversation:
       type: object
@@ -366,34 +369,38 @@ components:
       required: [type, titre]
       properties:
         type: { type: string, const: groupe }
-        titre: { type: string, minLength: 1 }
+        titre:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Titre du groupe. Au moins un caractère autre qu'un espace (la base refuse un titre fait uniquement d'espaces).
         member_ids:
           type: array
           description: Membres initiaux, en plus du créateur. Doublons et créateur ignorés.
-          items: { type: string }
+          items: { type: string, format: uuid }
 
     Conversation:
       type: object
-      required: [id, type, createur_id, cree_le, derniere_activite, non_lus]
+      required: [id, type, creee_par_id, creee_le, derniere_activite, non_lus]
       properties:
-        id: { type: string }
+        id: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ConversationType' }
         titre:
           type: [string, 'null']
           description: Obligatoire pour un groupe, `null` pour une conversation privée.
-        createur_id: { type: string }
+        creee_par_id: { type: string, format: uuid }
         participant_ids:
           type: array
           description: Les deux utilisateurs d'une conversation privée. Absent pour un groupe.
           minItems: 2
           maxItems: 2
-          items: { type: string }
-        cree_le: { type: string, format: date-time }
-        archive_le: { type: [string, 'null'], format: date-time }
+          items: { type: string, format: uuid }
+        creee_le: { type: string, format: date-time }
+        archivee_le: { type: [string, 'null'], format: date-time }
         derniere_activite:
           type: string
           format: date-time
-          description: Date d'envoi du dernier message visible, sinon `cree_le`. Clé du tri de la liste.
+          description: Date d'envoi du dernier message visible, sinon `creee_le`. Clé du tri de la liste.
         dernier_message:
           description: Dernier message visible par l'utilisateur, ou `null` s'il n'y en a aucun.
           anyOf:
@@ -418,16 +425,16 @@ components:
       type: object
       required: [id, conversation_id, auteur_id, envoye_le]
       properties:
-        id: { type: string }
-        conversation_id: { type: string }
-        auteur_id: { type: string }
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        auteur_id: { type: string, format: uuid }
         texte:
           type: [string, 'null']
           description: '`null` pour un message retiré ou composé uniquement de pièces jointes.'
-        reponse_a_id: { type: [string, 'null'] }
+        repond_a_id: { type: [string, 'null'], format: uuid }
         mentions:
           type: array
-          items: { type: string }
+          items: { type: string, format: uuid }
         reactions:
           type: array
           items: { $ref: '#/components/schemas/ReactionSummary' }
@@ -468,19 +475,19 @@ components:
         count: { type: integer, minimum: 0 }
         user_ids:
           type: array
-          items: { type: string }
+          items: { type: string, format: uuid }
 
     FileMeta:
       type: object
-      required: [id, usage, etat, nom_origine, type_mime, taille]
+      required: [id, usage, etat, nom_original, type_mime, taille_octets]
       properties:
-        id: { type: string }
+        id: { type: string, format: uuid }
         usage:
           type: string
           enum: [avatar, piece_jointe]
         etat:
           type: string
           enum: [en_attente, valide, refuse, retire]
-        nom_origine: { type: string }
+        nom_original: { type: string }
         type_mime: { type: string }
-        taille: { type: integer, minimum: 0, description: Taille en octets. }
+        taille_octets: { type: integer, minimum: 0, description: Taille en octets. }
