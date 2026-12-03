@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
-import { createLocalChat, members } from './local-chat.ts'
-import type { ChatData, Conversation, Identity, Message } from './local-chat.ts'
-
-export type Connection = 'online' | 'offline' | 'reconnecting'
+import { createLocalChat } from './local-chat.ts'
+import type { ChatData, Identity, Message } from './local-chat.ts'
 
 function newId() {
   return Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, '0')).join('')
@@ -11,71 +9,26 @@ function newId() {
 export function useMessenger(identity: Identity) {
   const gateway = useMemo(() => createLocalChat(identity), [identity])
   const [data, setData] = useState<ChatData>(() => gateway.load())
-  const [connection, setConnection] = useState<Connection>(navigator.onLine ? 'online' : 'offline')
+  const [networkAvailable, setNetworkAvailable] = useState(navigator.onLine)
   const [stored, setStored] = useState(true)
 
   useEffect(() => {
-    setStored(gateway.save(data))
-  }, [data, gateway])
+    setStored(gateway.saveProfile(data.profile))
+  }, [data.profile, gateway])
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let attempt = 0
-
-    function offline() {
-      attempt += 1
-      clearTimeout(timer)
-      setConnection('offline')
+    function updateNetwork() {
+      setNetworkAvailable(navigator.onLine)
+      // TODO CHAT-02 : rétablir la connexion Socket.IO et reprendre les envois après authentification.
     }
 
-    function retry(id: number, delay: number) {
-      timer = setTimeout(async () => {
-        if (id !== attempt) return
-        if (!navigator.onLine) {
-          offline()
-          return
-        }
-        const connected = await gateway.connect().catch(() => false)
-        if (id !== attempt) return
-        if (connected) setConnection('online')
-        else retry(id, Math.min(delay * 2, 15_000))
-      }, delay)
-    }
-
-    function online() {
-      clearTimeout(timer)
-      setConnection('reconnecting')
-      retry(++attempt, 450)
-    }
-
-    window.addEventListener('offline', offline)
-    window.addEventListener('online', online)
+    window.addEventListener('offline', updateNetwork)
+    window.addEventListener('online', updateNetwork)
     return () => {
-      attempt += 1
-      clearTimeout(timer)
-      window.removeEventListener('offline', offline)
-      window.removeEventListener('online', online)
+      window.removeEventListener('offline', updateNetwork)
+      window.removeEventListener('online', updateNetwork)
     }
-  }, [gateway])
-
-  useEffect(() => {
-    if (connection !== 'online') return
-    const pending = data.messages.filter((message) => message.pending)
-    if (pending.length === 0) return
-
-    let cancelled = false
-    void gateway.send(pending).then((ids) => {
-      if (cancelled || ids.length === 0) return
-      const sent = new Set(ids)
-      setData((current) => ({
-        ...current,
-        messages: current.messages.map((message) =>
-          sent.has(message.id) ? { ...message, pending: false } : message,
-        ),
-      }))
-    })
-    return () => { cancelled = true }
-  }, [connection, data.messages, gateway])
+  }, [])
 
   const readConversation = useCallback((id: string) => {
     setData((current) => current.conversations.some((item) => item.id === id && item.unread > 0) ? {
@@ -91,26 +44,8 @@ export function useMessenger(identity: Identity) {
     }))
   }
 
-  function createConversation(kind: Conversation['kind'], title: string, selected: string[]) {
-    const existing = kind === 'private' ? data.conversations.find((item) =>
-      item.kind === 'private' && item.members.includes(selected[0] ?? ''),
-    ) : undefined
-    if (existing) return existing.id
-
-    const id = newId()
-    const conversation: Conversation = {
-      id,
-      kind,
-      title: kind === 'group' ? title : members.find((member) => member.id === selected[0])?.name ?? '',
-      members: ['me', ...selected],
-      unread: 0,
-      createdAt: Date.now(),
-    }
-    setData((current) => ({ ...current, conversations: [conversation, ...current.conversations] }))
-    return id
-  }
-
   function sendMessage(conversationId: string, text: string, replyTo?: string) {
+    // TODO CHAT-02 : transmettre le message au serveur et attendre son accusé de réception.
     const message: Message = {
       id: newId(),
       conversationId,
@@ -140,5 +75,5 @@ export function useMessenger(identity: Identity) {
     }))
   }
 
-  return { data, setData, connection, stored, readConversation, markAllRead, createConversation, sendMessage, react }
+  return { data, setData, networkAvailable, stored, readConversation, markAllRead, sendMessage, react }
 }

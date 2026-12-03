@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { emojis } from './local-chat.ts'
 import type { Conversation, Member, Message } from './local-chat.ts'
-import type { Connection } from './use-messenger.ts'
 import { Avatar, Icon } from './visuals.tsx'
 
 const clock = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' })
 const calendar = new Intl.DateTimeFormat('fr', { dateStyle: 'long' })
-export const presenceLabel = (member: Member | undefined) => member?.online ? 'En ligne' : 'Hors ligne'
+export function presenceLabel(member: Member | undefined) {
+  if (member?.online == null) return 'Statut indisponible'
+  return member.online ? 'En ligne' : 'Hors ligne'
+}
 
 function dayLabel(time: number) {
   const date = new Date(time).toDateString()
@@ -23,7 +25,7 @@ export function ConversationAvatar({ conversation, people }: { conversation: Con
     : <span class="avatar group-avatar" aria-hidden="true"><Icon name="hash" /></span>
 }
 
-export function MessageThread({ conversation, people, messages, draft, reply, jump, connection, showDetails,
+export function MessageThread({ conversation, people, messages, draft, reply, jump, networkAvailable, showDetails,
   onDraft, onReply, onSend, onReact, onJump, onBack, onToggleDetails, mobileView }: {
   conversation: Conversation
   people: Record<string, Member>
@@ -31,7 +33,7 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
   draft: string
   reply?: Message
   jump: { id: string } | null
-  connection: Connection
+  networkAvailable: boolean
   showDetails: boolean
   mobileView: 'list' | 'thread'
   onDraft: (value: string) => void
@@ -66,9 +68,8 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
         aria-expanded={showDetails} aria-controls={showDetails ? 'conversation-details' : undefined}
         onClick={onToggleDetails}><Icon name="sidebar" /></button>
     </header>
-    {connection !== 'online' && <p class="network-banner" role="status">
-      <Icon name={connection === 'offline' ? 'offline' : 'refresh'} />
-      {connection === 'offline' ? 'Hors ligne. Tes messages restent en attente jusqu’à la reconnexion.' : 'Reconnexion en cours…'}
+    {!networkAvailable && <p class="network-banner" role="status">
+      <Icon name="offline" /> Réseau indisponible
     </p>}
     <div class="message-feed" ref={feed} role="log" aria-label="Messages">
       {messages.length === 0 && <div class="thread-empty"><Icon name="chat" /><p>Écris le premier message.</p></div>}
@@ -86,8 +87,8 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
               <div class="message-meta">
                 {!own && <strong>{author?.name ?? 'Membre Senzio'}</strong>}
                 <time dateTime={new Date(message.sentAt).toISOString()}>{clock.format(message.sentAt)}</time>
-                {own && <span class="delivery" aria-label={message.pending ? 'En attente' : 'Enregistré localement'}
-                  title={message.pending ? 'En attente' : 'Enregistré localement'}><Icon name={message.pending ? 'clock' : 'check'} /></span>}
+                {own && <span class="delivery" aria-label={message.pending ? 'En attente' : 'Envoyé'}
+                  title={message.pending ? 'En attente' : 'Envoyé'}><Icon name={message.pending ? 'clock' : 'check'} /></span>}
               </div>
               <div class="bubble">
                 {quoted && <button class="quoted-message" type="button" onClick={() => onJump(quoted.id)}>

@@ -182,14 +182,7 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
 
       {tab === 'account' && <div class="settings-section">
         <h1>Compte et sécurité</h1>
-        <p class="settings-subtitle">Compte Microsoft ISEN · {identity.email}</p>
-        <div class="settings-box">
-          <h2><Icon name="lock" /> Mot de passe</h2>
-          <p>Microsoft gère les identifiants de ton compte ISEN.</p>
-          <a class="button" href="https://mysignins.microsoft.com/security-info" target="_blank" rel="noopener noreferrer">
-            Changer mon mot de passe <Icon name="external" />
-          </a>
-        </div>
+        <p class="settings-subtitle">{identity.email}</p>
         <div class="settings-box">
           <h2><Icon name="monitor" /> Sessions</h2>
           <div class="settings-row">
@@ -222,7 +215,7 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
               <option value="hidden">Personne</option>
             </select>
           </label>
-          <p>La préférence s’applique à l’affichage local. Sa diffusion aux autres utilisateurs sera raccordée au serveur de présence.</p>
+          <p>La préférence est enregistrée sur ce navigateur. Elle s’appliquera quand le service de présence sera connecté.</p>
         </div>
         <p class="settings-feedback" role="status">{feedback}</p>
       </div>}

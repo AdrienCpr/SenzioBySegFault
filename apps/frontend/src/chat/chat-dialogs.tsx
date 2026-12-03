@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { Dialog } from './dialog.tsx'
-import { members, sortMessages } from './local-chat.ts'
+import { sortMessages } from './local-chat.ts'
 import type { Conversation, Member, Message } from './local-chat.ts'
 import { Avatar, Icon } from './visuals.tsx'
 
@@ -8,14 +8,21 @@ export function searchKey(value: string) {
   return value.toLocaleLowerCase('fr').normalize('NFD').replace(/\p{Diacritic}/gu, '')
 }
 
-export function NewConversation({ onClose, onCreate }: {
+export function NewConversation({ contacts, onClose, onCreate }: {
+  contacts: Member[]
   onClose: () => void
-  onCreate: (kind: Conversation['kind'], title: string, selected: string[]) => void
+  onCreate?: (kind: Conversation['kind'], title: string, selected: string[]) => void
 }) {
   const [kind, setKind] = useState<Conversation['kind']>('private')
   const [title, setTitle] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   const valid = selected.length > 0 && (kind === 'private' || title.trim().length > 0)
+
+  if (!onCreate) return <Dialog title="Nouvelle conversation" onClose={onClose}>
+    <div class="dialog-body">
+      <p class="muted">L’annuaire et la création de conversations seront disponibles une fois le service de messagerie connecté.</p>
+    </div>
+  </Dialog>
 
   return <Dialog title="Nouvelle conversation" onClose={onClose}>
     <form class="dialog-body" onSubmit={(event) => {
@@ -36,7 +43,8 @@ export function NewConversation({ onClose, onCreate }: {
       </label>}
       <fieldset class="contact-picker">
         <legend>{kind === 'private' ? 'Choisis un contact' : 'Ajoute des membres'}</legend>
-        {members.map((member) => <label key={member.id}>
+        {contacts.length === 0 && <p class="muted">Aucun contact disponible.</p>}
+        {contacts.map((member) => <label key={member.id}>
           <Avatar member={member} size="small" presence />
           <span>{member.name}</span>
           <input type={kind === 'private' ? 'radio' : 'checkbox'} name="contacts" checked={selected.includes(member.id)}
@@ -102,7 +110,7 @@ export function UnreadDialog({ conversations, onClose, onSelect, onReadAll }: {
   return <Dialog title="Notifications" onClose={onClose}>
     <div class="dialog-body">
       {unread.length === 0
-        ? <p class="muted">Tu es à jour.</p>
+        ? <p class="muted">Aucune notification.</p>
         : <div class="search-results">
           {unread.map((item) => <button type="button" class="result" key={item.id} onClick={() => onSelect(item.id)}>
             <Icon name="chat" /><strong>{item.title}</strong><span class="unread-count">{item.unread}</span>

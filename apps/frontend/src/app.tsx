@@ -41,7 +41,7 @@ export function App() {
       <section class="panel auth-card">
         <div class="brand"><Logo /><span>Senzio</span></div>
         <h1>Bienvenue sur Senzio</h1>
-        <p class="muted">Connecte-toi avec ton compte Microsoft ISEN pour accéder à la messagerie.</p>
+        <p class="muted">Connecte-toi pour accéder à la messagerie.</p>
 
         <button type="button" class="button microsoft-button" onClick={login} disabled={!isAuthConfigured}>
           <MicrosoftLogo />

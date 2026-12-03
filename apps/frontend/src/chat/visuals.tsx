@@ -20,7 +20,6 @@ const paths = {
   palette: <><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.4-3.4 1.5 1.5 0 0 1 1.1-2.6H18a3 3 0 0 0 3-3 9 9 0 0 0-9-9Z" /><path d="M7.5 13h.01m1-4h.01m4-2h.01m4 2h.01" /></>,
   wifi: <><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0M12 20h.01" /></>,
   offline: <><path d="m3 3 18 18M2 8a16 16 0 0 1 4-2.3m4.5-1.1A16 16 0 0 1 22 8M5 12a11 11 0 0 1 5-2m6 .5a11 11 0 0 1 3 1.5M8 16a6 6 0 0 1 6-1.2M12 20h.01" /></>,
-  refresh: <path d="M21 7v5h-5m-13 5v-5h5m-4-1a8 8 0 0 1 14-5l3 5M3 13l3 5a8 8 0 0 0 14-5" />,
   arrowLeft: <path d="m12 19-7-7 7-7M5 12h14" />,
   x: <path d="m6 6 12 12M18 6 6 18" />,
   image: <><rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 16-5-5L5 21" /></>,
@@ -61,6 +60,6 @@ export function Avatar({ member, size = 'normal', presence = false }: {
 }) {
   return <span class={`avatar avatar-${size}`} style={{ backgroundColor: member.color }} aria-hidden="true">
     {member.avatar ? <img src={member.avatar} alt="" /> : initials(member.name)}
-    {presence && <span class={`avatar-dot ${member.online ? 'is-online' : 'is-offline'}`} />}
+    {presence && member.online !== null && <span class={`avatar-dot ${member.online ? 'is-online' : 'is-offline'}`} />}
   </span>
 }

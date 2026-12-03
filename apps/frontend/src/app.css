@@ -159,8 +159,6 @@
 .room-meta { align-self: stretch; align-items: flex-end; justify-content: flex-start; }
 .unread-count { min-width: 17px; height: 17px; display: inline-grid; place-items: center; padding: 0 4px; font-size: .68rem; font-weight: 750; color: #181022; background: var(--accent); border-radius: 9px; }
 .room-empty { padding: 12px; font-size: .86rem; }
-.sidebar-footer { display: flex; align-items: center; gap: 7px; color: var(--muted); padding: 12px 6px; border-top: 1px solid var(--border); font-size: .77rem; }
-.sidebar-footer .icon { width: 15px; height: 15px; }
 
 .thread { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: 'thread-head' 'network' 'feed' 'compose'; background-color: #120e21d9; }
 .thread-head { grid-area: thread-head; display: flex; align-items: center; gap: 11px; min-height: 68px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
@@ -171,6 +169,11 @@
 .message-feed { grid-area: feed; min-height: 0; overflow-y: auto; padding: 9px clamp(8px, 2.2vw, 27px) 14px; overscroll-behavior: contain; }
 .thread-empty { align-content: center; justify-items: center; display: grid; height: 100%; gap: 10px; color: var(--muted); text-align: center; }
 .thread-empty .icon { width: 30px; height: 30px; color: var(--accent); }
+.inbox-empty { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; text-align: center; padding: 20px; }
+.inbox-empty-icon { display: grid; place-items: center; width: 58px; height: 58px; color: var(--accent); background: var(--accent-wash); border: 1px solid var(--border); border-radius: 17px; }
+.inbox-empty-icon .icon { width: 26px; height: 26px; }
+.inbox-empty h1 { font-size: 1.3rem; }
+.inbox-empty p { max-width: 35ch; color: var(--muted); }
 .day-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .76rem; margin: 12px 0 14px; }
 .day-divider::before, .day-divider::after { content: ''; height: 1px; background: var(--border); flex: 1; }
 .message { display: flex; align-items: flex-start; gap: 8px; min-width: 0; margin-bottom: 10px; }

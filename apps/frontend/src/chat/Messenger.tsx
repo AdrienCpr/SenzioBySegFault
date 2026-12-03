@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { NewConversation, SearchDialog, UnreadDialog, searchKey } from './chat-dialogs.tsx'
-import { members, sortMessages } from './local-chat.ts'
+import { sortMessages } from './local-chat.ts'
 import type { Identity, Member, Message } from './local-chat.ts'
 import { ConversationAvatar, MessageThread, presenceLabel } from './message-thread.tsx'
 import { Settings } from './settings.tsx'
@@ -12,7 +12,7 @@ const shortDate = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short'
 
 export function Messenger({ identity, error, logout }: { identity: Identity; error: string | null; logout: () => Promise<void> }) {
   const chat = useMessenger(identity)
-  const { profile, conversations, messages } = chat.data
+  const { profile, contacts, conversations, messages } = chat.data
   const [current, setCurrent] = useState(conversations[0]?.id)
   const [view, setView] = useState<'chat' | 'settings'>('chat')
   const [mobileView, setMobileView] = useState<'list' | 'thread'>('list')
@@ -24,13 +24,12 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
   const [jump, setJump] = useState<{ id: string } | null>(null)
   const room = conversations.find((item) => item.id === current)
   const unread = conversations.reduce((total, item) => total + item.unread, 0)
-  const online = chat.connection === 'online'
   const visiblePresence = profile.presenceVisibility !== 'hidden'
   const me: Member = {
     id: 'me', name: profile.name, subject: profile.bio, avatar: profile.avatar,
-    color: 'var(--accent-deep)', online,
+    color: 'var(--accent-deep)', online: null,
   }
-  const people = Object.fromEntries([...members, me].map((person) => [person.id, person]))
+  const people = Object.fromEntries([...contacts, me].map((person) => [person.id, person]))
   const lastMessages = new Map<string, Message>()
   for (const message of messages) {
     if ((lastMessages.get(message.conversationId)?.sentAt ?? 0) <= message.sentAt) lastMessages.set(message.conversationId, message)
@@ -87,8 +86,8 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
     <Ambience />
     <header class="panel topbar">
       <div class="topbar-status" role="status">
-        <span class={`status-dot ${online ? 'is-online' : ''}`} />
-        <span>{online ? 'Connecté' : chat.connection === 'reconnecting' ? 'Reconnexion…' : 'Hors ligne'}</span>
+        <span class={`status-dot ${chat.networkAvailable ? 'is-online' : ''}`} />
+        <span>{chat.networkAvailable ? 'Réseau disponible' : 'Réseau indisponible'}</span>
       </div>
       <a class="brand" href="#messagerie" onClick={(event) => { event.preventDefault(); setView('chat'); setMobileView('list') }}><Logo /><span>Senzio</span></a>
       <div class="topbar-actions">
@@ -116,7 +115,7 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
               onInput={(event) => setFilter(event.currentTarget.value)} />
           </label>
           <nav class="room-list" aria-label="Conversations">
-            {rooms.length === 0 && <p class="muted room-empty">Aucune conversation trouvée.</p>}
+            {rooms.length === 0 && <p class="muted room-empty">{filter.trim() ? 'Aucun salon trouvé.' : 'Aucune conversation.'}</p>}
             {rooms.map((item) => {
               const last = lastMessages.get(item.id)
               const time = last && (new Date(last.sentAt).toDateString() === today ? shortTime : shortDate).format(last.sentAt)
@@ -130,16 +129,19 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
               </button>
             })}
           </nav>
-          <div class="sidebar-footer"><Icon name="monitor" /> Historique sur ce navigateur</div>
         </aside>
-        {room ? <MessageThread key={room.id} conversation={room} people={people} connection={chat.connection} showDetails={details}
+        {room ? <MessageThread key={room.id} conversation={room} people={people} networkAvailable={chat.networkAvailable} showDetails={details}
           messages={sortMessages(messages.filter((message) => message.conversationId === room.id))}
           draft={drafts[room.id] ?? ''} reply={replies[room.id]} jump={jump} mobileView={mobileView}
           onDraft={(value) => setDrafts((all) => ({ ...all, [room.id]: value }))}
           onReply={(message) => setReplies((all) => ({ ...all, [room.id]: message }))}
           onSend={send} onReact={chat.react} onJump={(id) => setJump({ id })}
           onBack={() => { setDetails(false); setMobileView('list') }} onToggleDetails={() => setDetails(!details)} />
-          : <section class="panel thread thread-empty"><Icon name="chat" /><p>Ouvre un salon ou crée une conversation.</p></section>}
+          : <section class="panel thread inbox-empty" aria-label="Messagerie">
+            <span class="inbox-empty-icon"><Icon name="chat" /></span>
+            <h1>{conversations.length > 0 ? 'Choisis une conversation' : 'Aucune conversation'}</h1>
+            {conversations.length === 0 && <p>Les conversations apparaîtront ici une fois le service de messagerie connecté.</p>}
+          </section>}
         {room && details && <aside class="panel details" id="conversation-details" aria-label="Détails de la conversation">
           <header class="details-head"><h2>Détails</h2><button class="icon-button" type="button" aria-label="Fermer les détails"
             onClick={() => setDetails(false)}><Icon name="x" /></button></header>
@@ -170,10 +172,8 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
         onClick={() => setView('settings')}><Icon name="settings" /><span>Paramètres</span></button>
       <button class="dock-button" type="button" onClick={() => { void logout() }}><Icon name="logout" /><span>Déconnexion</span></button>
     </nav>
-    {dialog === 'new' && <NewConversation onClose={() => setDialog(null)} onCreate={(kind, title, selected) => {
-      setFilter('')
-      openRoom(chat.createConversation(kind, title, selected))
-    }} />}
+    {/* TODO CHAT-01 : connecter la création de conversations à l’API avant de fournir onCreate. */}
+    {dialog === 'new' && <NewConversation contacts={contacts} onClose={() => setDialog(null)} />}
     {dialog === 'search' && <SearchDialog conversations={conversations} messages={messages} people={people}
       onClose={() => setDialog(null)} onSelect={openRoom} />}
     {dialog === 'unread' && <UnreadDialog conversations={conversations} onClose={() => setDialog(null)}
