@@ -2,6 +2,7 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import { registerRestAuth, registerSocketAuth, AuthError, type Authenticate } from './entrypoints/index.js';
+import { closePool } from './shared/index.js';
 
 export interface AppOptions {
   /** Vérifie le jeton et renvoie le contexte utilisateur. Par défaut : tout est refusé (401). */
@@ -49,6 +50,8 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   app.decorate('io', io);
   app.addHook('onClose', async () => {
     await io.close();
+    // Ferme les connexions PostgreSQL (le pool n'est créé qu'au premier usage).
+    await closePool();
   });
 
   return app;
