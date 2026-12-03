@@ -42,12 +42,21 @@ export async function closePool(): Promise<void> {
   }
 }
 
+/** Ce qui fournit des connexions pour une transaction : `pg.Pool` en production, un pool de test sinon. */
+export interface ConnectionSource extends Queryable {
+  connect(): Promise<Queryable & { release(): void }>;
+}
+
 /**
  * Exécute `work` dans une transaction : COMMIT si tout se passe bien, ROLLBACK sinon.
  * À utiliser pour les règles qui touchent plusieurs lignes (transfert de propriété, départ…).
+ * Par défaut sur le pool partagé ; `source` permet de passer un autre pool (tests).
  */
-export async function withTransaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await getPool().connect();
+export async function withTransaction<T>(
+  work: (client: Queryable) => Promise<T>,
+  source: ConnectionSource = getPool(),
+): Promise<T> {
+  const client = await source.connect();
   try {
     await client.query('BEGIN');
     const result = await work(client);
