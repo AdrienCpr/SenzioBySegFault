@@ -30,6 +30,7 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "tsx": "^4.23.15",
