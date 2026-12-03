@@ -492,5 +492,10 @@ components:
           type: string
           enum: [en_attente, valide, refuse, retire]
         nom_original: { type: string }
-        type_mime: { type: string }
-        taille_octets: { type: integer, minimum: 0, description: Taille en octets. }
+        type_mime:
+          type: [string, 'null']
+          description: Type MIME déclaré, `null` s'il n'est pas connu (colonne facultative en base).
+        taille_octets:
+          type: [integer, 'null']
+          minimum: 0
+          description: Taille en octets, `null` si elle n'est pas connue (colonne facultative en base).

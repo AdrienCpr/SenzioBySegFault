@@ -1,6 +1,8 @@
 // [CHAT-01] Routes REST des conversations, conformes à apps/backend/openapi/openapi.yaml.
 // Enregistrées sous le préfixe /api/v1 par buildApp().
 
+import { Ajv } from 'ajv';
+import ajvFormats from 'ajv-formats';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   ConversationError,
@@ -22,6 +24,14 @@ export interface ConversationRoutesOptions {
 }
 
 const uuid = { type: 'string', format: 'uuid' } as const;
+
+// Validateur strict pour les corps JSON. Celui de Fastify convertit les types (titre: 123 devient "123")
+// et supprime les champs inconnus au lieu de les refuser : le contrat OpenAPI, lui, les rejette.
+// Les query strings gardent le validateur de Fastify, qui doit convertir "50" en nombre.
+// (ajv-formats est un module CommonJS : sa fonction est l'export par défaut à l'exécution.)
+const addFormats = ajvFormats as unknown as typeof ajvFormats.default;
+const strictAjv = new Ajv({ coerceTypes: false, removeAdditional: false, useDefaults: false, allErrors: false });
+addFormats(strictAjv);
 const limit = { type: 'integer', minimum: 1, maximum: 100, default: 50 } as const;
 
 const STATUS: Record<ConversationError['code'], { statusCode: number; error: string }> = {
@@ -69,9 +79,10 @@ export async function conversationRoutes(app: FastifyInstance, options: Conversa
   app.post<{ Body: CreateConversationInput }>(
     '/conversations',
     {
+      validatorCompiler: ({ schema }) => strictAjv.compile(schema),
       schema: {
-        // Un seul schéma plutôt que le oneOf du contrat : avec l'option removeAdditional de Fastify,
-        // un oneOf retirerait les champs de la mauvaise branche avant de tester la bonne.
+        // Un seul schéma (if/then/else) équivalent au oneOf du contrat, avec des messages d'erreur plus clairs
+        // (« body must have required property 'titre' »).
         body: {
           type: 'object',
           required: ['type'],

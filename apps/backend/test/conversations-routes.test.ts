@@ -127,6 +127,10 @@ describe.skipIf(!url)('routes /api/v1/conversations (CHAT-01)', () => {
         { type: 'groupe' },
         { type: 'groupe', titre: '   ' },
         { type: 'autre' },
+        // Ni conversion de type ni suppression silencieuse des champs inconnus.
+        { type: 'groupe', titre: 123 },
+        { type: 'groupe', titre: 'Groupe', inconnu: true },
+        { type: 'privee', participant_id: bob, member_ids: [] },
       ]) {
         const reponse = await call(alice, 'POST', '/conversations', corps);
         expect(reponse.statusCode, JSON.stringify(corps)).toBe(400);
@@ -206,6 +210,18 @@ describe.skipIf(!url)('routes /api/v1/conversations (CHAT-01)', () => {
         vus.unshift(...ids(page));
       }
       expect(vus).toEqual(messages);
+    });
+
+    it("accepte l'identifiant de conversation en majuscules avec un curseur", async () => {
+      const { alice, conv, messages } = await conversationAvecMessages();
+
+      const reponse = await call(
+        alice,
+        'GET',
+        `/conversations/${conv.id.toUpperCase()}/messages?limit=2&before=${messages[3]!.toUpperCase()}`,
+      );
+      expect(reponse.statusCode).toBe(200);
+      expect(ids(reponse.json())).toEqual(messages.slice(1, 3));
     });
 
     it('avance avec after et signale la fin', async () => {

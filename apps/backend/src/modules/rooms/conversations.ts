@@ -235,15 +235,19 @@ export async function createConversation(
 ): Promise<{ created: boolean; conversation: ConversationJson }> {
   const me = userId.toLowerCase();
 
-  const result =
-    input.type === 'privee'
-      ? await withTransaction((tx) => createPrivate(tx, me, input.participant_id.toLowerCase()), pool)
-      : await withTransaction((tx) => createGroup(tx, me, input.titre.trim(), input.member_ids ?? []), pool);
+  return withTransaction(async (tx) => {
+    const result =
+      input.type === 'privee'
+        ? await createPrivate(tx, me, input.participant_id.toLowerCase())
+        : await createGroup(tx, me, input.titre.trim(), input.member_ids ?? []);
 
-  // Lu après le COMMIT, avec les mêmes règles que GET /conversations.
-  const conversation = await getConversation(pool, me, result.id);
-  if (!conversation) throw new Error(`Conversation ${result.id} introuvable juste après sa création.`);
-  return { created: result.created, conversation };
+    // La réponse est construite AVANT le COMMIT, avec les mêmes règles que GET /conversations :
+    // si cette lecture échoue, la transaction est annulée et rien n'est créé (pas de 500 après coup
+    // suivi d'un second groupe quand le client réessaie).
+    const conversation = await getConversation(tx, me, result.id);
+    if (!conversation) throw new Error(`Conversation ${result.id} introuvable juste après sa création.`);
+    return { created: result.created, conversation };
+  }, pool);
 }
 
 async function assertActiveUsers(tx: Queryable, ids: string[]): Promise<void> {
@@ -336,6 +340,8 @@ export async function listMessages(
   conversationId: string,
   params: ListMessagesParams,
 ): Promise<{ items: unknown[]; has_more: boolean }> {
+  // PostgreSQL renvoie les UUID en minuscules : on normalise pour comparer avec le curseur.
+  conversationId = conversationId.toLowerCase();
   if (params.before !== undefined && params.after !== undefined) {
     throw new ConversationError('cursor_conflict', 'before et after sont mutuellement exclusifs');
   }
