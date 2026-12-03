@@ -1,2 +1,2 @@
 // Infrastructure partagée : PostgreSQL, stockage objet, métriques, logs.
-export {};
+export { closePool, getPool, isUuid, withTransaction, type Queryable } from './db.js';

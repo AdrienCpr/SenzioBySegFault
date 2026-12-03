@@ -1,3 +1,14 @@
 // Module Salons et messages — membres, historique
 // Interface publique du module : seul fichier importable par les autres modules.
-export {};
+export {
+  canManageGroup,
+  canPost,
+  canRead,
+  getConversationAccess,
+  getVisibleMessage,
+  isGroupOwner,
+  type ConversationAccess,
+  type ConversationType,
+  type GroupRole,
+  type VisibleMessage,
+} from './access.js';
