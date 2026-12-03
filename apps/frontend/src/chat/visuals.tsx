@@ -2,6 +2,8 @@ import type { Member } from './local-chat.ts'
 import { initials } from './local-chat.ts'
 
 const paths = {
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></>,
+  moon: <path d="M20 15.5A8.7 8.7 0 0 1 8.5 4 8.7 8.7 0 1 0 20 15.5Z" />,
   search: <><circle cx="11" cy="11" r="6" /><path d="m16 16 4 4" /></>,
   bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
   chat: <path d="M21 11a8 8 0 0 1-8 8H5l-3 3v-4a8 8 0 0 0 1-4V9a5 5 0 0 1 5-5h6a7 7 0 0 1 7 7Z" />,

@@ -7,6 +7,9 @@ import {
 
 const clientId = import.meta.env.VITE_AZURE_CLIENT_ID as string | undefined
 const tenantId = (import.meta.env.VITE_AZURE_TENANT_ID as string | undefined) || 'common'
+const senzApiClientId = import.meta.env.VITE_SENZIO_API_CLIENT_ID
+export const senzApiScope = import.meta.env.VITE_SENZIO_API_BASE_URL && senzApiClientId
+  ? `api://${senzApiClientId}/access_as_user` : undefined
 
 export const isAuthConfigured = Boolean(clientId)
 
@@ -37,6 +40,6 @@ const config: Configuration = {
 export const msal = new PublicClientApplication(config)
 
 export const loginRequest: PopupRequest = {
-  scopes: ['openid', 'profile', 'email', 'User.Read'],
+  scopes: ['openid', 'profile', 'email', senzApiScope ?? 'User.Read'],
   prompt: 'select_account',
 }

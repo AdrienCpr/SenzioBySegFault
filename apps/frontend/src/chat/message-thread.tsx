@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { emojis } from './local-chat.ts'
-import type { Conversation, Member, Message } from './local-chat.ts'
+import { emojis, messageText } from './local-chat.ts'
+import type { Conversation, Member, Message, ThreadMessage } from './local-chat.ts'
 import { Avatar, Icon } from './visuals.tsx'
 
 const clock = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' })
@@ -10,31 +10,40 @@ export function presenceLabel(member: Member | undefined) {
   return member.online ? 'En ligne' : 'Hors ligne'
 }
 
-function dayLabel(time: number) {
+function dayLabel(time: string) {
   const date = new Date(time).toDateString()
   const today = new Date()
   if (date === today.toDateString()) return 'Aujourd’hui'
   today.setDate(today.getDate() - 1)
-  return date === today.toDateString() ? 'Hier' : calendar.format(time)
+  return date === today.toDateString() ? 'Hier' : calendar.format(new Date(time))
 }
 
-export function ConversationAvatar({ conversation, people }: { conversation: Conversation; people: Record<string, Member> }) {
-  const peer = people[conversation.members.find((id) => id !== 'me') ?? '']
-  return conversation.kind === 'private' && peer
+export function ConversationAvatar({ conversation, people, myId }: { conversation: Conversation; people: Record<string, Member>; myId: string }) {
+  const peer = people[conversation.participant_ids?.find((id) => id !== myId) ?? '']
+  return conversation.type === 'privee' && peer
     ? <Avatar member={peer} presence />
-    : <span class="avatar group-avatar" aria-hidden="true"><Icon name="hash" /></span>
+    : <span class="avatar group-avatar" aria-hidden="true"><Icon name={conversation.type === 'groupe' ? 'hash' : 'user'} /></span>
 }
 
-export function MessageThread({ conversation, people, messages, draft, reply, jump, networkAvailable, showDetails,
-  onDraft, onReply, onSend, onReact, onJump, onBack, onToggleDetails, mobileView }: {
+export function MessageThread({ conversation, people, title, myId, messages, draft, reply, jump, networkAvailable, showDetails,
+  loading, hasOlder, sendError, canSend, onLoadOlder, onRetry, onDraft, onReply, onSend, onReact, onJump, onBack,
+  onToggleDetails, mobileView }: {
   conversation: Conversation
   people: Record<string, Member>
-  messages: Message[]
+  title: string
+  myId: string
+  messages: ThreadMessage[]
   draft: string
   reply?: Message
   jump: { id: string } | null
   networkAvailable: boolean
   showDetails: boolean
+  loading: boolean
+  hasOlder: boolean
+  sendError?: { id: string; text: string }
+  canSend: boolean
+  onLoadOlder: () => void
+  onRetry: () => void
   mobileView: 'list' | 'thread'
   onDraft: (value: string) => void
   onReply: (message?: Message) => void
@@ -47,7 +56,7 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
   const feed = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
-  const peer = people[conversation.members.find((id) => id !== 'me') ?? '']
+  const peer = people[conversation.participant_ids?.find((id) => id !== myId) ?? '']
   const byId = new Map(messages.map((message) => [message.id, message]))
   const latestId = messages.at(-1)?.id
 
@@ -59,10 +68,10 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
   return <section class="panel thread" aria-label="Fil de discussion">
     <header class="thread-head">
       <button class="icon-button mobile-back" type="button" aria-label="Retour aux salons" onClick={onBack}><Icon name="arrowLeft" /></button>
-      <ConversationAvatar conversation={conversation} people={people} />
+      <ConversationAvatar conversation={conversation} people={people} myId={myId} />
       <div class="min-width thread-identity">
-        <h1>{conversation.title}</h1>
-        <p>{conversation.kind === 'private' ? presenceLabel(peer) : conversation.members.length + ' membres'}</p>
+        <h1>{title}</h1>
+        <p>{conversation.type === 'privee' ? presenceLabel(peer) : 'Salon de groupe'}</p>
       </div>
       <button class="icon-button details-toggle" type="button" aria-label={showDetails ? 'Masquer les détails' : 'Afficher les détails'}
         aria-expanded={showDetails} aria-controls={showDetails ? 'conversation-details' : undefined}
@@ -72,40 +81,52 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
       <Icon name="offline" /> Réseau indisponible
     </p>}
     <div class="message-feed" ref={feed} role="log" aria-label="Messages">
-      {messages.length === 0 && <div class="thread-empty"><Icon name="chat" /><p>Écris le premier message.</p></div>}
+      {hasOlder && <button class="button older-messages" type="button" disabled={loading} onClick={onLoadOlder}>
+        {loading ? 'Chargement…' : 'Charger les messages précédents'}
+      </button>}
+      {messages.length === 0 && <div class="thread-empty"><Icon name="chat" /><p>{loading ? 'Chargement…' : 'Aucun message.'}</p></div>}
       {messages.map((message, index) => {
-        const author = people[message.authorId]
+        const author = people[message.auteur_id]
         const previous = messages[index - 1]
-        const day = dayLabel(message.sentAt)
-        const own = message.authorId === 'me'
-        const quoted = message.replyTo ? byId.get(message.replyTo) : undefined
+        const day = dayLabel(message.envoye_le)
+        const own = message.auteur_id === myId
+        const quoted = message.repond_a_id ? byId.get(message.repond_a_id) : undefined
+        const pending = 'pending' in message
+        const failed = sendError?.id === message.id
         return <div key={message.id}>
-          {(!previous || dayLabel(previous.sentAt) !== day) && <div class="day-divider"><span>{day}</span></div>}
+          {(!previous || dayLabel(previous.envoye_le) !== day) && <div class="day-divider"><span>{day}</span></div>}
           <article id={'message-' + message.id} class={`message ${own ? 'outgoing' : 'incoming'} ${jump?.id === message.id ? 'highlighted' : ''}`}>
             {!own && author && <Avatar member={author} size="small" />}
             <div class="message-content">
               <div class="message-meta">
                 {!own && <strong>{author?.name ?? 'Membre Senzio'}</strong>}
-                <time dateTime={new Date(message.sentAt).toISOString()}>{clock.format(message.sentAt)}</time>
-                {own && <span class="delivery" aria-label={message.pending ? 'En attente' : 'Envoyé'}
-                  title={message.pending ? 'En attente' : 'Envoyé'}><Icon name={message.pending ? 'clock' : 'check'} /></span>}
+                <time dateTime={message.envoye_le}>{clock.format(new Date(message.envoye_le))}</time>
+                {own && <span class="delivery" aria-label={pending ? 'En attente' : 'Envoyé'}
+                  title={pending ? 'En attente' : 'Envoyé'}><Icon name={pending ? 'clock' : 'check'} /></span>}
               </div>
               <div class="bubble">
-                {quoted && <button class="quoted-message" type="button" onClick={() => onJump(quoted.id)}>
-                  <strong>{people[quoted.authorId]?.name ?? 'Membre Senzio'}</strong><span>{quoted.text}</span>
+                {quoted && !message.retire_le && <button class="quoted-message" type="button" onClick={() => onJump(quoted.id)}>
+                  <strong>{people[quoted.auteur_id]?.name ?? 'Membre Senzio'}</strong><span>{messageText(quoted)}</span>
                 </button>}
-                <p>{message.text}</p>
+                <p>{messageText(message)}</p>
               </div>
-              <div class="message-actions">
-                {Object.entries(message.reactions ?? {}).map(([emoji, authors]) =>
-                  <button class="reaction" type="button" key={emoji} aria-pressed={authors.includes('me')}
-                    aria-label={`Réaction ${emoji}, ${authors.length}`} onClick={() => onReact(message.id, emoji)}>{emoji} {authors.length}</button>)}
+              {failed && <div class="message-actions">
+                <span class="form-error" role="alert">{sendError.text}</span>
+                <button class="button" type="button" disabled={!networkAvailable} onClick={onRetry}>Réessayer l’envoi</button>
+              </div>}
+              {!pending && !message.retire_le && <div class="message-actions">
+                {(message.reactions ?? []).map(({ emoji, count, user_ids }) =>
+                  <button class="reaction" type="button" key={emoji} aria-pressed={user_ids.includes(myId)}
+                    disabled={!canSend || !networkAvailable} aria-label={`Réaction ${emoji}, ${count}`}
+                    onClick={() => onReact(message.id, emoji)}>{emoji} {count}</button>)}
                 <button class="icon-button mini" type="button" aria-label="Répondre au message" title="Répondre"
+                  disabled={!canSend}
                   onClick={() => { onReply(message); input.current?.focus() }}><Icon name="reply" /></button>
                 <button class="icon-button mini" type="button" aria-label="Réagir avec un cœur" title="Réagir"
-                  aria-pressed={message.reactions?.['❤️']?.includes('me') ?? false}
+                  disabled={!canSend || !networkAvailable}
+                  aria-pressed={message.reactions?.find((item) => item.emoji === '❤️')?.user_ids.includes(myId) ?? false}
                   onClick={() => onReact(message.id, '❤️')}><Icon name="heart" /></button>
-              </div>
+              </div>}
             </div>
           </article>
         </div>
@@ -113,14 +134,14 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
     </div>
     <form class="composer" onSubmit={(event) => {
       event.preventDefault()
-      if (draft.trim()) {
+      if (canSend && draft.trim()) {
         setEmojiOpen(false)
         onSend()
       }
     }}>
       {reply && <div class="composer-reply">
         <Icon name="reply" />
-        <div class="min-width"><strong>Réponse à {people[reply.authorId]?.name ?? 'un message'}</strong><span>{reply.text}</span></div>
+        <div class="min-width"><strong>Réponse à {people[reply.auteur_id]?.name ?? 'un message'}</strong><span>{messageText(reply)}</span></div>
         <button class="icon-button mini" type="button" aria-label="Annuler la réponse" onClick={() => onReply()}><Icon name="x" /></button>
       </div>}
       {emojiOpen && <div class="emoji-picker" role="group" aria-label="Ajouter un emoji">
@@ -131,9 +152,10 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
         }}>{emoji}</button>)}
       </div>}
       <div class="composer-controls">
-        <button class="icon-button" type="button" title="Émojis" aria-label="Émojis" aria-expanded={emojiOpen}
+        <button class="icon-button" type="button" title="Émojis" aria-label="Émojis" aria-expanded={emojiOpen} disabled={!canSend}
           onClick={() => setEmojiOpen(!emojiOpen)}><Icon name="smile" /></button>
-        <textarea ref={input} value={draft} aria-label="Écrire un message" placeholder="Écris ton message…" rows={1}
+        <textarea ref={input} value={draft} aria-label="Écrire un message" placeholder={canSend ? 'Écris ton message…' : 'Envoi indisponible'} rows={1}
+          disabled={!canSend}
           maxLength={3000} onInput={(event) => onDraft(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -142,7 +164,7 @@ export function MessageThread({ conversation, people, messages, draft, reply, ju
             }
             if (event.key === 'Escape') setEmojiOpen(false)
           }} />
-        <button class="button button-primary send-button" type="submit" title="Envoyer" aria-label="Envoyer" disabled={!draft.trim()}>
+        <button class="button button-primary send-button" type="submit" title="Envoyer" aria-label="Envoyer" disabled={!canSend || !draft.trim()}>
           <Icon name="send" /><span>Envoyer</span>
         </button>
       </div>

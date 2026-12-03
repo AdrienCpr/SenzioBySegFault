@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'preact/hooks'
+import { ChatApiError } from './chat-api.ts'
+import type { ChatApi, CreateConversation } from './chat-api.ts'
 import { NewConversation, SearchDialog, UnreadDialog, searchKey } from './chat-dialogs.tsx'
-import { sortMessages } from './local-chat.ts'
-import type { Identity, Member, Message } from './local-chat.ts'
+import { GroupDetails } from './group-details.tsx'
+import { conversationTitle, displayName, messageText, sortMessages } from './local-chat.ts'
+import type { Conversation, Identity, Member, Message } from './local-chat.ts'
 import { ConversationAvatar, MessageThread, presenceLabel } from './message-thread.tsx'
 import { Settings } from './settings.tsx'
 import { useMessenger } from './use-messenger.ts'
@@ -10,10 +13,15 @@ import { Ambience, Avatar, Icon, Logo } from './visuals.tsx'
 const shortTime = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' })
 const shortDate = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' })
 
-export function Messenger({ identity, error, logout }: { identity: Identity; error: string | null; logout: () => Promise<void> }) {
-  const chat = useMessenger(identity)
-  const { profile, contacts, conversations, messages } = chat.data
-  const [current, setCurrent] = useState(conversations[0]?.id)
+export function Messenger({ identity, api, error, logout }: {
+  identity: Identity
+  api?: ChatApi
+  error: string | null
+  logout: () => Promise<void>
+}) {
+  const [current, setCurrent] = useState<string>()
+  const chat = useMessenger(identity, api, current)
+  const { preferences, contacts, conversations, user } = chat
   const [view, setView] = useState<'chat' | 'settings'>('chat')
   const [mobileView, setMobileView] = useState<'list' | 'thread'>('list')
   const [details, setDetails] = useState(() => matchMedia('(min-width: 1151px)').matches)
@@ -23,24 +31,29 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
   const [replies, setReplies] = useState<Record<string, Message | undefined>>({})
   const [jump, setJump] = useState<{ id: string } | null>(null)
   const room = conversations.find((item) => item.id === current)
-  const unread = conversations.reduce((total, item) => total + item.unread, 0)
-  const visiblePresence = profile.presenceVisibility !== 'hidden'
+  const unread = conversations.reduce((total, item) => total + item.non_lus, 0)
   const me: Member = {
-    id: 'me', name: profile.name, subject: profile.bio, avatar: profile.avatar,
-    color: 'var(--accent-deep)', online: null,
+    id: user?.id ?? '', name: user ? displayName(user) : identity.name,
+    avatar: chat.avatar, color: 'var(--accent-deep)', online: null,
   }
-  const people = Object.fromEntries([...contacts, me].map((person) => [person.id, person]))
-  const lastMessages = new Map<string, Message>()
-  for (const message of messages) {
-    if ((lastMessages.get(message.conversationId)?.sentAt ?? 0) <= message.sentAt) lastMessages.set(message.conversationId, message)
-  }
-  const recent = [...conversations].sort((a, b) => (lastMessages.get(b.id)?.sentAt ?? b.createdAt) - (lastMessages.get(a.id)?.sentAt ?? a.createdAt))
-  const rooms = recent.filter((item) => searchKey(item.title).includes(searchKey(filter.trim())))
+  const directory: Member[] = contacts.filter((contact) => contact.id !== me.id).map((contact) => ({
+    id: contact.id, name: displayName(contact), color: 'var(--accent-deep)', online: null,
+  }))
+  const people = Object.fromEntries([...directory, me].map((person) => [person.id, person]))
+  const titleFor = (conversation: Conversation) => conversationTitle(conversation, me.id, people)
+  const recent = [...conversations].sort((a, b) =>
+    Date.parse(b.derniere_activite) - Date.parse(a.derniere_activite) || b.id.localeCompare(a.id),
+  )
+  const rooms = recent.filter((item) => searchKey(titleFor(item)).includes(searchKey(filter.trim())))
   const today = new Date().toDateString()
+  const history = chat.history?.messages ?? []
+  const latest = sortMessages(history).at(-1)?.id
+  const messages = sortMessages([...history, ...chat.queue.filter((message) => message.conversation_id === current)])
+  const notice = error ?? chat.serviceError ?? (!chat.stored ? 'Tes préférences ne peuvent pas être conservées sur ce navigateur.' : null)
 
   useEffect(() => {
     function searchShortcut(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !dialog) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
         event.preventDefault()
         setDialog('search')
       }
@@ -48,7 +61,7 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
 
     window.addEventListener('keydown', searchShortcut)
     return () => window.removeEventListener('keydown', searchShortcut)
-  }, [dialog])
+  }, [])
 
   useEffect(() => {
     function onWidthChange(event: MediaQueryListEvent) { setDetails(event.matches) }
@@ -58,10 +71,10 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
   }, [])
 
   useEffect(() => {
-    if (view === 'chat' && current && (mobileView === 'thread' || matchMedia('(min-width: 761px)').matches)) {
-      chat.readConversation(current)
+    if (view === 'chat' && room?.non_lus && latest && (mobileView === 'thread' || matchMedia('(min-width: 761px)').matches)) {
+      void chat.markRead(room.id, latest)
     }
-  }, [view, current, mobileView, chat.readConversation])
+  }, [room?.id, room?.non_lus, latest, view, mobileView, chat.networkAvailable])
 
   function openRoom(id: string, messageId?: string) {
     setCurrent(id)
@@ -69,20 +82,48 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
     setView('chat')
     setMobileView('thread')
     setDialog(null)
-    chat.readConversation(id)
+  }
+
+  async function createConversation(body: CreateConversation) {
+    const created = await chat.createConversation(body)
+    if (created.archivee_le) throw new ChatApiError(409, 'Cette conversation est archivée.')
+    setFilter('')
+    openRoom(created.id)
   }
 
   function send() {
     if (!room) return
     const text = drafts[room.id]?.trim()
-    if (!text) return
-    chat.sendMessage(room.id, text, replies[room.id]?.id)
+    if (!text || !chat.sendMessage(room.id, text, replies[room.id]?.id)) return
     setDrafts((value) => ({ ...value, [room.id]: '' }))
     setReplies((value) => ({ ...value, [room.id]: undefined }))
     setJump(null)
   }
 
-  return <div class="senzio-shell" data-accent={profile.accent} data-text-size={profile.textSize}>
+  function leave(id: string) {
+    chat.forgetGroup(id)
+    setDrafts(({ [id]: _draft, ...rest }) => rest)
+    setReplies(({ [id]: _reply, ...rest }) => rest)
+    setCurrent(undefined)
+    setJump(null)
+    setMobileView('list')
+  }
+
+  function signOut() {
+    chat.clearSession()
+    setDrafts({})
+    setReplies({})
+    setCurrent(undefined)
+    setJump(null)
+    setDialog(null)
+    setMobileView('list')
+    void logout()
+  }
+
+  const nextTheme = preferences.theme === 'dark' ? 'light' : 'dark'
+  const themeLabel = nextTheme === 'light' ? 'Activer le mode clair' : 'Activer le mode sombre'
+
+  return <div class="senzio-shell" data-accent={preferences.accent} data-text-size={preferences.textSize} data-theme={preferences.theme}>
     <Ambience />
     <header class="panel topbar">
       <div class="topbar-status" role="status">
@@ -94,16 +135,20 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
         <button class="icon-button" type="button" aria-label="Rechercher" title="Rechercher (Ctrl/⌘ K)" onClick={() => setDialog('search')}><Icon name="search" /></button>
         <button class="icon-button notification-button" type="button" aria-label={unread ? `Notifications, ${unread} non lues` : 'Notifications'}
           title="Notifications" onClick={() => setDialog('unread')}><Icon name="bell" />{unread > 0 && <span class="notification-dot" />}</button>
+        <button class="icon-button theme-toggle" type="button" aria-label={themeLabel} title={themeLabel}
+          onClick={() => chat.setPreferences({ ...preferences, theme: nextTheme })}><Icon name={nextTheme === 'light' ? 'sun' : 'moon'} /></button>
         <button class="icon-button profile-button" type="button" aria-label="Mon profil" title="Mon profil" onClick={() => setView('settings')}>
-          <Avatar member={me} size="small" presence={profile.presenceVisibility === 'all'} />
+          <Avatar member={me} size="small" presence={preferences.presenceVisibility === 'all'} />
         </button>
       </div>
     </header>
-    {(error || !chat.stored) && <p class="app-notice" role="alert">{error ?? 'Le stockage du navigateur est indisponible. Tes modifications peuvent être perdues au rechargement.'}</p>}
-    {view === 'settings' ? <Settings identity={identity} profile={profile} me={me}
-      onChange={(updates) => chat.setData((value) => ({ ...value, profile: { ...value.profile, ...updates } }))}
-      onBack={() => setView('chat')} onLogout={() => { void logout() }} /> :
-      <main class="workspace" id="messagerie" data-mobile-view={mobileView} data-details={details && !!room}>
+    {notice && <p class="app-notice" role="alert">{notice}</p>}
+    {view === 'settings' ? <Settings identity={identity} preferences={preferences} me={me}
+      avatarAvailable={!!api && !!user && chat.networkAvailable} hasAvatar={!!user?.avatar_file_id}
+      avatarPending={!!chat.pendingAvatar} onAvatar={chat.updateAvatar}
+      onChange={(changes) => chat.setPreferences((value) => ({ ...value, ...changes }))}
+      onBack={() => setView('chat')} onLogout={signOut} /> :
+      <main class="workspace" id="messagerie" data-mobile-view={room ? mobileView : 'list'} data-details={details && !!room}>
         <aside class="panel sidebar" aria-label="Liste des salons">
           <header class="sidebar-head">
             <div><h2>Messages</h2><p>Tes conversations</p></div>
@@ -117,52 +162,53 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
           <nav class="room-list" aria-label="Conversations">
             {rooms.length === 0 && <p class="muted room-empty">{filter.trim() ? 'Aucun salon trouvé.' : 'Aucune conversation.'}</p>}
             {rooms.map((item) => {
-              const last = lastMessages.get(item.id)
-              const time = last && (new Date(last.sentAt).toDateString() === today ? shortTime : shortDate).format(last.sentAt)
+              const last = item.dernier_message
+              const date = last && new Date(last.envoye_le)
+              const time = date && (date.toDateString() === today ? shortTime : shortDate).format(date)
               return <button type="button" class="room" key={item.id} aria-current={item.id === current ? 'true' : undefined}
                 onClick={() => openRoom(item.id)}>
-                <ConversationAvatar conversation={item} people={people} />
-                <span class="room-text"><strong>{item.title}</strong><span>{last?.text ?? 'Aucun message'}</span></span>
-                <span class="room-meta">{last && <time dateTime={new Date(last.sentAt).toISOString()}>{time}</time>}
-                  {item.unread > 0 && <span class="unread-count" aria-label={item.unread + ' non lus'}>{item.unread}</span>}
+                <ConversationAvatar conversation={item} people={people} myId={me.id} />
+                <span class="room-text"><strong>{titleFor(item)}</strong><span>{last ? messageText(last) : 'Aucun message'}</span></span>
+                <span class="room-meta">{last && <time dateTime={last.envoye_le}>{time}</time>}
+                  {item.non_lus > 0 && <span class="unread-count" aria-label={item.non_lus + ' non lus'}>{item.non_lus}</span>}
                 </span>
               </button>
             })}
+            {chat.cursor && <button class="button" type="button" onClick={() => { void chat.loadMoreConversations() }}>Plus de conversations</button>}
           </nav>
         </aside>
-        {room ? <MessageThread key={room.id} conversation={room} people={people} networkAvailable={chat.networkAvailable} showDetails={details}
-          messages={sortMessages(messages.filter((message) => message.conversationId === room.id))}
+        {room ? <MessageThread key={room.id} conversation={room} title={titleFor(room)} people={people} myId={me.id}
+          networkAvailable={chat.networkAvailable} showDetails={details} canSend={!!api && !!user && !!chat.history && !room.archivee_le}
+          messages={messages} loading={chat.loadingHistory} hasOlder={chat.history?.hasMore ?? false}
+          sendError={chat.sendError} onLoadOlder={() => { void chat.loadOlder() }} onRetry={chat.retrySending}
           draft={drafts[room.id] ?? ''} reply={replies[room.id]} jump={jump} mobileView={mobileView}
           onDraft={(value) => setDrafts((all) => ({ ...all, [room.id]: value }))}
           onReply={(message) => setReplies((all) => ({ ...all, [room.id]: message }))}
-          onSend={send} onReact={chat.react} onJump={(id) => setJump({ id })}
+          onSend={send} onReact={(id, emoji) => { void chat.react(id, emoji) }} onJump={(id) => setJump({ id })}
           onBack={() => { setDetails(false); setMobileView('list') }} onToggleDetails={() => setDetails(!details)} />
           : <section class="panel thread inbox-empty" aria-label="Messagerie">
             <span class="inbox-empty-icon"><Icon name="chat" /></span>
             <h1>{conversations.length > 0 ? 'Choisis une conversation' : 'Aucune conversation'}</h1>
-            {conversations.length === 0 && <p>Les conversations apparaîtront ici une fois le service de messagerie connecté.</p>}
+            {!api && <p>Les conversations apparaîtront ici une fois le service de messagerie connecté.</p>}
           </section>}
         {room && details && <aside class="panel details" id="conversation-details" aria-label="Détails de la conversation">
           <header class="details-head"><h2>Détails</h2><button class="icon-button" type="button" aria-label="Fermer les détails"
             onClick={() => setDetails(false)}><Icon name="x" /></button></header>
           <div class="details-room">
-            <ConversationAvatar conversation={room} people={people} /><strong>{room.title}</strong>
-            <span><Icon name={room.kind === 'group' ? 'users' : 'lock'} /> {room.kind === 'group' ? 'Salon de groupe' : 'Discussion privée'}</span>
+            <ConversationAvatar conversation={room} people={people} myId={me.id} /><strong>{titleFor(room)}</strong>
+            <span><Icon name={room.type === 'groupe' ? 'users' : 'lock'} /> {room.type === 'groupe' ? 'Salon de groupe' : 'Discussion privée'}</span>
           </div>
-          <section class="members">
-            <h3>Membres <span>{room.members.length}</span></h3>
-            <ul>{room.members.map((id) => {
-              const person = people[id]
-              if (!person) return null
-              const masked = id === 'me' && !visiblePresence
-              return <li key={id}><Avatar member={person} presence={!masked} />
-                <div class="min-width"><strong>{person.name}{id === 'me' && ' (toi)'}</strong>
-                  <span>{masked ? 'Statut masqué' : presenceLabel(person)}</span>
-                  {id === 'me' && person.subject && <span title={person.subject}>{person.subject}</span>}
-                </div>
-              </li>
-            })}</ul>
-          </section>
+          {room.type === 'groupe' ? <GroupDetails key={room.id} room={room} people={people} contacts={directory} myId={me.id} api={api}
+            onUpdate={chat.updateConversation} onLeave={() => leave(room.id)} /> :
+            <section class="members"><h3>Participants</h3>
+              <ul>{room.participant_ids?.map((id) => {
+                const person = people[id]
+                return <li key={id}>{person && <Avatar member={person} presence />}
+                  <div class="min-width"><strong>{person?.name ?? 'Membre Senzio'}{id === me.id && ' (toi)'}</strong>
+                    <span>{id === me.id && preferences.presenceVisibility === 'hidden' ? 'Statut masqué' : presenceLabel(person)}</span></div>
+                </li>
+              })}</ul>
+            </section>}
         </aside>}
       </main>}
     <nav class="panel dock" aria-label="Navigation principale">
@@ -170,13 +216,13 @@ export function Messenger({ identity, error, logout }: { identity: Identity; err
         onClick={() => { setView('chat'); setMobileView('list') }}><Icon name="chat" /><span>Messages</span></button>
       <button class="dock-button" type="button" aria-current={view === 'settings' ? 'page' : undefined}
         onClick={() => setView('settings')}><Icon name="settings" /><span>Paramètres</span></button>
-      <button class="dock-button" type="button" onClick={() => { void logout() }}><Icon name="logout" /><span>Déconnexion</span></button>
+      <button class="dock-button" type="button" onClick={signOut}><Icon name="logout" /><span>Déconnexion</span></button>
     </nav>
-    {/* TODO CHAT-01 : connecter la création de conversations à l’API avant de fournir onCreate. */}
-    {dialog === 'new' && <NewConversation contacts={contacts} onClose={() => setDialog(null)} />}
-    {dialog === 'search' && <SearchDialog conversations={conversations} messages={messages} people={people}
+    {dialog === 'new' && <NewConversation contacts={directory} onClose={() => setDialog(null)}
+      onCreate={api && chat.networkAvailable ? createConversation : undefined} />}
+    {dialog === 'search' && <SearchDialog conversations={conversations} messages={history}
+      people={people} titleFor={titleFor} onClose={() => setDialog(null)} onSelect={openRoom} />}
+    {dialog === 'unread' && <UnreadDialog conversations={conversations} titleFor={titleFor}
       onClose={() => setDialog(null)} onSelect={openRoom} />}
-    {dialog === 'unread' && <UnreadDialog conversations={conversations} onClose={() => setDialog(null)}
-      onSelect={openRoom} onReadAll={chat.markAllRead} />}
   </div>
 }

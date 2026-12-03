@@ -1,7 +1,7 @@
-import type { TargetedEvent, TargetedSubmitEvent } from 'preact'
+import type { TargetedEvent } from 'preact'
 import { useRef, useState } from 'preact/hooks'
 import { accents } from './local-chat.ts'
-import type { Identity, Member, PresenceVisibility, Profile, TextSize } from './local-chat.ts'
+import type { Identity, Member, Preferences, PresenceVisibility, TextSize } from './local-chat.ts'
 import { Avatar, Icon } from './visuals.tsx'
 import type { IconName } from './visuals.tsx'
 
@@ -16,49 +16,28 @@ const tabs: { key: SettingsTab; title: string; icon: IconName }[] = [
 
 const photoFormats = ['image/jpeg', 'image/png', 'image/webp']
 
-async function prepareAvatar(file: File): Promise<string> {
-  const src = URL.createObjectURL(file)
-  try {
-    const image = new Image()
-    image.src = src
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    const ratio = Math.min(1, 320 / Math.max(image.naturalWidth, image.naturalHeight))
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio))
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Le navigateur ne peut pas préparer la photo.')
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL('image/webp', 0.88)
-  } finally {
-    URL.revokeObjectURL(src)
-  }
-}
-
-export function Settings({ identity, profile, me, onChange, onBack, onLogout }: {
+export function Settings({ identity, preferences, me, avatarAvailable, hasAvatar, avatarPending, onAvatar, onChange, onBack, onLogout }: {
   identity: Identity
-  profile: Profile
+  preferences: Preferences
   me: Member
-  onChange: (patch: Partial<Profile>) => void
+  avatarAvailable: boolean
+  hasAvatar: boolean
+  avatarPending: boolean
+  onAvatar: (file?: File | null) => Promise<void>
+  onChange: (patch: Partial<Preferences>) => void
   onBack: () => void
   onLogout: () => void
 }) {
   const [tab, setTab] = useState<SettingsTab>('profile')
-  const [draft, setDraft] = useState({ name: profile.name, bio: profile.bio, avatar: profile.avatar })
   const [feedback, setFeedback] = useState('')
   const [photoError, setPhotoError] = useState('')
   const [photoLoading, setPhotoLoading] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const preview = { ...me, name: draft.name || profile.name, avatar: draft.avatar }
-  const dirty = draft.name !== profile.name || draft.bio !== profile.bio || draft.avatar !== profile.avatar
-
-  async function changePhoto(event: TargetedEvent<HTMLInputElement, Event>) {
-    const input = event.currentTarget
-    const file = input.files?.[0]
-    input.value = ''
-    if (!file) return
-    setFeedback('')
+  function changePhoto(event: TargetedEvent<HTMLInputElement, Event>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file || !avatarAvailable) return
     if (!photoFormats.includes(file.type)) {
       setPhotoError('Choisis une image JPG, PNG ou WebP.')
       return
@@ -67,26 +46,15 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
       setPhotoError('La photo doit faire 5 Mo maximum.')
       return
     }
-    setPhotoError('')
-    setPhotoLoading(true)
-    try {
-      const avatar = await prepareAvatar(file)
-      setDraft((current) => ({ ...current, avatar }))
-    } catch {
-      setPhotoError('Cette image ne peut pas être ouverte.')
-    } finally {
-      setPhotoLoading(false)
-    }
+    void submitAvatar(file)
   }
 
-  function saveProfile(event: TargetedSubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const name = draft.name.trim()
-    if (!name || photoLoading) return
-    const updated = { ...draft, name, bio: draft.bio.trim() }
-    onChange(updated)
-    setDraft(updated)
-    setFeedback('Profil enregistré.')
+  async function submitAvatar(file?: File | null) {
+    setPhotoError('')
+    setPhotoLoading(true)
+    try { await onAvatar(file) }
+    catch (error) { setPhotoError(error instanceof Error ? error.message : 'La photo est indisponible.') }
+    finally { setPhotoLoading(false) }
   }
 
   function switchTab(next: SettingsTab) {
@@ -104,14 +72,14 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
       </nav>
     </aside>
     <section class="settings-main">
-      {tab === 'profile' && <form class="settings-section" onSubmit={saveProfile}>
+      {tab === 'profile' && <div class="settings-section">
         <h1>Mon profil</h1>
-        <p class="settings-subtitle">Personnalise ton profil dans Senzio.</p>
+        <p class="settings-subtitle">Ton nom et ton adresse viennent de ta connexion.</p>
         <div class="profile-preview">
           <div class="profile-banner" />
           <div class="profile-preview-body">
-            <Avatar member={preview} size="large" presence={profile.presenceVisibility !== 'hidden'} />
-            <div class="min-width"><strong>{preview.name}</strong><span>{identity.email}</span></div>
+            <Avatar member={me} size="large" presence={preferences.presenceVisibility !== 'hidden'} />
+            <div class="min-width"><strong>{me.name}</strong><span>{identity.email}</span></div>
           </div>
         </div>
         <div class="settings-box">
@@ -120,46 +88,39 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
             <div class="button-row">
               <input ref={fileInput} type="file" accept={photoFormats.join(',')} hidden
                 onChange={(event) => { void changePhoto(event) }} />
-              <button type="button" class="button" disabled={photoLoading} onClick={() => fileInput.current?.click()}>
+              <button type="button" class="button" disabled={photoLoading || !avatarAvailable} onClick={() => fileInput.current?.click()}>
                 <Icon name="image" /> {photoLoading ? 'Chargement…' : 'Changer la photo'}
               </button>
-              {draft.avatar && <button type="button" class="button button-muted"
-                onClick={() => { setDraft({ ...draft, avatar: null }); setPhotoError(''); setFeedback('') }}>Retirer</button>}
+              {hasAvatar && <button type="button" class="button button-muted" disabled={photoLoading || !avatarAvailable}
+                onClick={() => { void submitAvatar(null) }}>Retirer la photo</button>}
             </div>
           </div>
           {photoError && <p class="form-error" role="alert">{photoError}</p>}
-          <label class="field">Nom affiché
-            <input maxLength={60} required value={draft.name} onInput={(event) => {
-              setDraft({ ...draft, name: event.currentTarget.value })
-              setFeedback('')
-            }} />
-          </label>
-          <label class="field">Bio
-            <textarea maxLength={200} rows={3} value={draft.bio} onInput={(event) => {
-              setDraft({ ...draft, bio: event.currentTarget.value })
-              setFeedback('')
-            }} placeholder="Quelques mots sur toi" />
-          </label>
+          {!avatarAvailable && <p>La photo de profil sera modifiable quand le service de fichiers sera disponible.</p>}
+          {avatarPending && <div class="settings-row">
+            <p role="status">La photo est en cours de validation.</p>
+            <button type="button" class="button" disabled={photoLoading || !avatarAvailable}
+              onClick={() => { void submitAvatar() }}>Vérifier la validation</button>
+          </div>}
         </div>
-        <div class="settings-actions">
-          <p role="status">{feedback}</p>
-          <button type="button" class="button" disabled={!dirty || photoLoading} onClick={() => {
-            setDraft({ name: profile.name, bio: profile.bio, avatar: profile.avatar })
-            setPhotoError('')
-            setFeedback('')
-          }}>Annuler</button>
-          <button type="submit" class="button button-primary" disabled={!dirty || !draft.name.trim() || photoLoading}>Enregistrer</button>
-        </div>
-      </form>}
+      </div>}
 
       {tab === 'appearance' && <div class="settings-section">
         <h1>Apparence</h1>
         <p class="settings-subtitle">Choisis le style de ta messagerie.</p>
+        <div class="settings-box settings-row">
+          <strong>Thème</strong>
+          <button type="button" class="button" aria-pressed={preferences.theme === 'light'}
+            onClick={() => onChange({ theme: preferences.theme === 'dark' ? 'light' : 'dark' })}>
+            <Icon name={preferences.theme === 'dark' ? 'sun' : 'moon'} />
+            {preferences.theme === 'dark' ? 'Activer le mode clair' : 'Activer le mode sombre'}
+          </button>
+        </div>
         <fieldset class="settings-box">
           <legend>Couleur d’accent</legend>
           <div class="accent-options">
             {accents.map((accent) => <label class="accent-option" key={accent.value}>
-              <input type="radio" name="accent" value={accent.value} checked={profile.accent === accent.value}
+              <input type="radio" name="accent" value={accent.value} checked={preferences.accent === accent.value}
                 onChange={() => { onChange({ accent: accent.value }); setFeedback('Couleur enregistrée.') }} />
               <span class={`swatch swatch-${accent.value}`}><Icon name="check" /></span>
               {accent.label}
@@ -168,7 +129,7 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
         </fieldset>
         <div class="settings-box">
           <label class="field">Taille du texte
-            <select value={profile.textSize} onChange={(event) => {
+            <select value={preferences.textSize} onChange={(event) => {
               onChange({ textSize: event.currentTarget.value as TextSize })
               setFeedback('Taille enregistrée.')
             }}>
@@ -206,7 +167,7 @@ export function Settings({ identity, profile, me, onChange, onBack, onLogout }: 
         <p class="settings-subtitle">Choisis qui pourra voir ta présence dans Senzio.</p>
         <div class="settings-box">
           <label class="field">Qui peut voir mon statut en ligne ?
-            <select value={profile.presenceVisibility} onChange={(event) => {
+            <select value={preferences.presenceVisibility} onChange={(event) => {
               onChange({ presenceVisibility: event.currentTarget.value as PresenceVisibility })
               setFeedback('Préférence enregistrée sur ce navigateur.')
             }}>

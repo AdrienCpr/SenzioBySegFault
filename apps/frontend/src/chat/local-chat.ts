@@ -1,22 +1,28 @@
 export type Accent = 'violet' | 'ocean' | 'rose' | 'menthe'
 export type TextSize = 'small' | 'medium' | 'large'
+export type Theme = 'dark' | 'light'
 export type PresenceVisibility = 'all' | 'conversations' | 'hidden'
 
 export type Identity = { id: string; name: string; email: string }
 
-export type Profile = {
-  name: string
-  bio: string
-  avatar: string | null
+export type Preferences = {
   accent: Accent
   textSize: TextSize
+  theme: Theme
   presenceVisibility: PresenceVisibility
+}
+
+export type UserProfile = {
+  id: string
+  prenom: string
+  nom: string
+  email?: string
+  avatar_file_id?: string | null
 }
 
 export type Member = {
   id: string
   name: string
-  subject: string
   color: string
   online: boolean | null
   avatar?: string | null
@@ -24,30 +30,47 @@ export type Member = {
 
 export type Conversation = {
   id: string
-  title: string
-  kind: 'group' | 'private'
-  members: string[]
-  unread: number
-  createdAt: number
+  type: 'privee' | 'groupe'
+  titre?: string | null
+  creee_par_id: string
+  participant_ids?: string[]
+  creee_le: string
+  archivee_le?: string | null
+  derniere_activite: string
+  dernier_message?: Message | null
+  non_lus: number
+}
+
+export type ReactionSummary = { emoji: string; count: number; user_ids: string[] }
+
+export type FileMeta = {
+  id: string
+  usage: 'avatar' | 'piece_jointe'
+  etat: 'en_attente' | 'valide' | 'refuse' | 'retire'
+  nom_original: string
+  type_mime: string
+  taille_octets: number
 }
 
 export type Message = {
   id: string
-  conversationId: string
-  authorId: string
-  text: string
-  sentAt: number
-  replyTo?: string
-  pending?: boolean
-  reactions?: Record<string, string[]>
+  conversation_id: string
+  auteur_id: string
+  texte?: string | null
+  repond_a_id?: string | null
+  mentions?: string[]
+  reactions?: ReactionSummary[]
+  pieces_jointes?: FileMeta[]
+  envoye_le: string
+  modifie_le?: string | null
+  retire_le?: string | null
 }
 
-export type ChatData = {
-  profile: Profile
-  contacts: Member[]
-  conversations: Conversation[]
-  messages: Message[]
-}
+export type PendingMessage = Message & { id_envoi_client: string; pending: true }
+export type ThreadMessage = Message | PendingMessage
+
+export type GroupRole = 'proprietaire' | 'admin' | 'membre'
+export type Membership = { user_id: string; role: GroupRole; entree_le: string; sortie_le?: string | null }
 
 export const accents: { value: Accent; label: string }[] = [
   { value: 'violet', label: 'Violet' },
@@ -58,42 +81,64 @@ export const accents: { value: Accent; label: string }[] = [
 
 export const emojis = ['👍', '❤️', '🎉', '🚀', '👀', '😊']
 
-export function createLocalChat(identity: Identity) {
-  const profileKey = `senzio:profile:v1:${identity.id}`
-  const legacyChatKey = `senzio:chat:v1:${identity.id}`
-  const defaults: Profile = {
-    name: identity.name, bio: '', avatar: null, accent: 'violet', textSize: 'medium', presenceVisibility: 'all',
-  }
+const defaults: Preferences = { accent: 'violet', textSize: 'medium', theme: 'dark', presenceVisibility: 'all' }
+const preferenceKey = (id: string) => `senzio:profile:v1:${id}`
+const legacyChatKey = (id: string) => `senzio:chat:v1:${id}`
 
-  return {
-    load(): ChatData {
-      let savedProfile: Partial<Profile> | undefined
-      try {
-        const value = localStorage.getItem(profileKey)
-        // Seul le profil de la maquette est repris, car ses salons n'ont pas d'identifiant serveur.
-        const legacy = value === null ? localStorage.getItem(legacyChatKey) : null
-        savedProfile = value ? JSON.parse(value) as Partial<Profile>
-          : legacy ? (JSON.parse(legacy) as { profile?: Partial<Profile> } | null)?.profile : undefined
-      } catch {
-        // Le profil par défaut reste disponible si le stockage du navigateur échoue.
-      }
-      // TODO CHAT-01 : charger les contacts, conversations et l'historique depuis le serveur.
-      return { profile: { ...defaults, ...savedProfile }, contacts: [], conversations: [], messages: [] }
-    },
-    saveProfile(profile: Profile): boolean {
-      // TODO : enregistrer les modifications du profil et les préférences via REST.
-      try {
-        localStorage.setItem(profileKey, JSON.stringify(profile))
-        return true
-      } catch {
-        return false
-      }
-    },
+export function loadPreferences(id: string): Preferences {
+  try {
+    const saved = localStorage.getItem(preferenceKey(id))
+    const legacy = saved === null ? localStorage.getItem(legacyChatKey(id)) : null
+    const value = saved ? JSON.parse(saved) as Partial<Preferences> | null
+      : legacy ? (JSON.parse(legacy) as { profile?: Partial<Preferences> } | null)?.profile : null
+    // L’ancien profil pouvait contenir des données personnelles et un avatar en base64.
+    return {
+      accent: value?.accent ?? defaults.accent,
+      textSize: value?.textSize ?? defaults.textSize,
+      theme: value?.theme === 'light' ? 'light' : 'dark',
+      presenceVisibility: value?.presenceVisibility ?? defaults.presenceVisibility,
+    }
+  } catch {
+    return defaults
   }
 }
 
-export function sortMessages(messages: Message[]) {
-  return [...messages].sort((a, b) => a.sentAt - b.sentAt || a.id.localeCompare(b.id))
+export function savePreferences(id: string, preferences: Preferences): boolean {
+  try {
+    localStorage.setItem(preferenceKey(id), JSON.stringify(preferences))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function clearLegacyChat(id: string) {
+  for (const getStorage of [() => window.localStorage, () => window.sessionStorage]) {
+    try {
+      getStorage().removeItem(legacyChatKey(id))
+    } catch {
+      // Une restriction de stockage ne bloque pas la déconnexion.
+    }
+  }
+}
+
+export function displayName(user: UserProfile): string {
+  return [user.prenom, user.nom].filter(Boolean).join(' ').trim() || 'Membre Senzio'
+}
+
+export function conversationTitle(conversation: Conversation, myId: string, people: Record<string, Member>) {
+  if (conversation.type === 'groupe') return conversation.titre ?? 'Groupe'
+  const peer = conversation.participant_ids?.find((id) => id !== myId)
+  return (peer && people[peer]?.name) || 'Discussion privée'
+}
+
+export function messageText(message: Message) {
+  if (message.retire_le) return 'Message retiré'
+  return message.texte ?? message.pieces_jointes?.map((file) => file.nom_original).join(', ') ?? ''
+}
+
+export function sortMessages<T extends Message>(messages: T[]): T[] {
+  return [...messages].sort((a, b) => Date.parse(a.envoye_le) - Date.parse(b.envoye_le) || a.id.localeCompare(b.id))
 }
 
 export function initials(name: string) {

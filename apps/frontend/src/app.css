@@ -221,6 +221,13 @@
 .members li { display: flex; gap: 8px; align-items: center; }
 .members li strong, .members li div > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; }
 .members li div > span { color: var(--muted); font-size: .75rem; }
+.group-details-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.group-details-content .members { overflow: visible; }
+.group-actions { display: grid; padding: 12px; gap: 7px; border-top: 1px solid var(--border); }
+.group-actions .button { justify-content: flex-start; text-align: left; }
+.group-actions p, .group-feedback { font-size: .81rem; }
+.group-feedback { padding: 0 12px 8px; }
+.older-messages { display: flex; margin: 3px auto 10px; }
 
 .dock { grid-area: dock; justify-self: center; align-self: end; margin-top: 14px; display: flex; gap: 5px; padding: 5px; border-radius: 16px; background: #1b1429eb; }
 .dock-button { min-height: 37px; padding: 6px 12px; font-size: .82rem; color: var(--muted); border-color: transparent; background: transparent; }
@@ -274,9 +281,7 @@
 .field { display: grid; min-width: 0; gap: 5px; font-size: .89rem; font-weight: 600; }
 .field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 38px; border: 1px solid var(--border); border-radius: 9px; padding: 7px 9px; font-size: .95rem; font-weight: 400; color: var(--text); background: #100d1c; }
 .field textarea { resize: vertical; }
-.settings-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.settings-actions p, .settings-feedback { color: var(--green); font-size: .85rem; }
-.settings-actions p { margin-inline-end: auto; }
+.settings-feedback { color: var(--green); font-size: .85rem; }
 .form-error { color: var(--danger) !important; }
 .accent-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .accent-option { display: flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-size: .82rem; }
@@ -291,6 +296,34 @@
 .swatch-rose { background: #ffacd6; }
 .swatch-menthe { background: #8deac9; }
 .appearance-preview { display: flex; justify-content: flex-end; padding: 12px 0 0; }
+
+[data-theme='light'] {
+  color-scheme: light;
+  color: var(--text);
+  --text: #241834;
+  --muted: #60546f;
+  --panel: #fffdf9ec;
+  --border: #75609243;
+  --danger: #a12150;
+  --green: #0c6849;
+  --accent: var(--accent-deep);
+}
+[data-theme='light'] .ambience { background: radial-gradient(ellipse at 42% 0, #e9d8fc 0, transparent 70%), #f8f4fd; }
+[data-theme='light'] .glow { opacity: .14; }
+[data-theme='light'] .waves, [data-theme='light'] .ambience::after { opacity: .45; }
+[data-theme='light'] .panel { box-shadow: 0 12px 36px #48287819; }
+[data-theme='light'] .thread, [data-theme='light'] .details, [data-theme='light'] .dock,
+[data-theme='light'] .chat-dialog, [data-theme='light'] .emoji-picker { background: #fffdfb; }
+[data-theme='light'] .composer, [data-theme='light'] .settings-box,
+[data-theme='light'] .profile-preview, [data-theme='light'] .search-field,
+[data-theme='light'] .composer textarea, [data-theme='light'] .field :is(input, select, textarea) { background: #f6f1fa; }
+[data-theme='light'] .incoming .bubble, [data-theme='light'] .reaction { background: #eee6f6; color: var(--text); }
+[data-theme='light'] .reaction[aria-pressed='true'] { background: var(--accent-wash); }
+[data-theme='light'] .incoming .quoted-message { background: #fff9; color: var(--text); border-color: var(--accent); }
+[data-theme='light'] .button-danger, [data-theme='light'] .app-notice { color: var(--danger); }
+[data-theme='light'] .app-notice { background: #ffe3ed; }
+[data-theme='light'] .unread-count { color: white; }
+[data-theme='light'] .network-banner { background: #fff0cc; color: #633d00; }
 
 @media (max-width: 1150px) {
   .workspace, .workspace[data-details='false'] { grid-template-columns: minmax(220px, .9fr) minmax(0, 2.5fr); }
@@ -311,6 +344,8 @@
   .settings-tab { min-width: 0; }
 }
 @media (max-width: 420px) {
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
+  .topbar > .brand { justify-self: center; }
   .topbar-status > span:nth-child(2) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .topbar-actions { gap: 3px; }
   .topbar-actions > .icon-button { width: 33px; height: 35px; }

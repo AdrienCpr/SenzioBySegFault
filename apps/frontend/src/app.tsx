@@ -1,7 +1,8 @@
 import { useMemo } from 'preact/hooks'
 import { useAuth } from './auth/useAuth.ts'
-import { isAuthConfigured } from './auth/msal.ts'
+import { isAuthConfigured, msal, senzApiScope } from './auth/msal.ts'
 import { Messenger } from './chat/Messenger.tsx'
+import { createChatApi } from './chat/chat-api.ts'
 import { Ambience, Logo } from './chat/visuals.tsx'
 import './app.css'
 
@@ -23,8 +24,26 @@ export function App() {
     name: account.name ?? account.username,
     email: account.username,
   }, [account])
+  const api = useMemo(() => {
+    const address = import.meta.env.VITE_SENZIO_API_BASE_URL
+    const scope = senzApiScope
+    if (!account || !address || !scope) return undefined
 
-  if (identity) return <Messenger key={identity.id} identity={identity} error={error} logout={logout} />
+    try {
+      const url = new URL(address, location.origin)
+      const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+      if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) ||
+        url.username || url.password || url.search || url.hash) return undefined
+      return createChatApi(url, async () => {
+        const result = await msal.acquireTokenSilent({ account, scopes: [scope] })
+        return result.accessToken
+      })
+    } catch {
+      return undefined
+    }
+  }, [account])
+
+  if (identity) return <Messenger key={identity.id} identity={identity} api={api} error={error} logout={logout} />
 
   if (!ready) {
     return (
