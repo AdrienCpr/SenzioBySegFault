@@ -3,6 +3,7 @@ import {
   LogLevel,
   type Configuration,
   type PopupRequest,
+  type SilentRequest,
 } from '@azure/msal-browser'
 
 const clientId = import.meta.env.VITE_AZURE_CLIENT_ID as string | undefined
@@ -36,7 +37,19 @@ const config: Configuration = {
 
 export const msal = new PublicClientApplication(config)
 
+// Scope exposé par notre API (Entra ID > Exposer une API > access_as_user)
+export const apiScope = `api://${clientId}/access_as_user`
+
+// Connexion : profil de l'utilisateur (Microsoft Graph)
 export const loginRequest: PopupRequest = {
   scopes: ['openid', 'profile', 'email', 'User.Read'],
   prompt: 'select_account',
+}
+
+// Jeton d'accès à envoyer à notre API (Authorization: Bearer ...).
+// À utiliser avec msal.acquireTokenSilent({ ...apiRequest, account }).
+// Un jeton n'est valable que pour une seule ressource : on le demande
+// séparément du jeton Microsoft Graph de la connexion.
+export const apiRequest: Pick<SilentRequest, 'scopes'> = {
+  scopes: [apiScope],
 }
