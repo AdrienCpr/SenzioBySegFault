@@ -10,6 +10,7 @@ import {
   getConversationAccess,
   getVisibleMessage,
   isGroupOwner,
+  visibleMessageCondition,
 } from '../src/modules/rooms/index.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -106,7 +107,7 @@ describe.skipIf(!url)("contrôle d'accès aux conversations (AUTH-03)", () => {
 
       for (const user of [alice, bob]) {
         const access = await getConversationAccess(db, user, conv);
-        expect(access).toMatchObject({ type: 'privee', role: null, visibleFrom: null, archived: false });
+        expect(access).toMatchObject({ type: 'privee', role: null, archived: false });
         expect(canRead(access)).toBe(true);
         expect(canPost(access)).toBe(true);
         expect(canManageGroup(access)).toBe(false);
@@ -136,7 +137,7 @@ describe.skipIf(!url)("contrôle d'accès aux conversations (AUTH-03)", () => {
   });
 
   describe('groupe', () => {
-    it('donne le rôle et la date de début d’historique aux membres actifs', async () => {
+    it('donne leur rôle aux membres actifs', async () => {
       const alice = await utilisateur('Alice');
       const bob = await utilisateur('Bob');
       const grp = await groupe(alice);
@@ -150,7 +151,6 @@ describe.skipIf(!url)("contrôle d'accès aux conversations (AUTH-03)", () => {
       expect(pourBob).toMatchObject({ type: 'groupe', role: 'admin' });
       expect(canManageGroup(pourBob)).toBe(true);
       expect(isGroupOwner(pourBob)).toBe(false);
-      expect(pourBob!.visibleFrom!.getTime()).toBeLessThan(Date.now());
     });
 
     it('est refusé à un non-membre et à un ancien membre', async () => {
@@ -185,6 +185,49 @@ describe.skipIf(!url)("contrôle d'accès aux conversations (AUTH-03)", () => {
       });
       // Alice, membre depuis le début, voit tout.
       expect(await getVisibleMessage(db, alice, pendantAbsence)).not.toBeNull();
+    });
+
+    it("compare l'entrée et l'envoi à la microseconde, même dans la même milliseconde", async () => {
+      // Bob entre à 10:00:00.123900. Une Date JavaScript arrondirait à 10:00:00.123
+      // et laisserait passer le message de 10:00:00.123100, envoyé avant son entrée.
+      const alice = await utilisateur('Alice');
+      const bob = await utilisateur('Bob');
+      const grp = await groupe(alice);
+      await db.query(
+        `INSERT INTO adhesions (conversation_id, utilisateur_id, role, entree_le)
+         VALUES ($1, $2, 'membre', '2026-01-05 10:00:00.123900+00')`,
+        [grp, bob],
+      );
+      const envoi = async (instant: string) =>
+        (
+          await one(
+            `INSERT INTO messages (conversation_id, auteur_id, texte, id_envoi_client, envoye_le)
+             VALUES ($1, $2, 'Salut', gen_random_uuid(), $3::timestamptz) RETURNING id`,
+            [grp, alice, instant],
+          )
+        ).id;
+      const avant = await envoi('2026-01-05 10:00:00.123100+00');
+      const pile = await envoi('2026-01-05 10:00:00.123900+00');
+      const apres = await envoi('2026-01-05 10:00:00.124000+00');
+
+      // Message par message…
+      expect(await getVisibleMessage(db, bob, avant)).toBeNull();
+      expect(await getVisibleMessage(db, bob, pile)).not.toBeNull();
+      expect(await getVisibleMessage(db, bob, apres)).not.toBeNull();
+
+      // …et dans une requête d'historique qui utilise la même condition.
+      const { rows } = await db.query(
+        `SELECT m.id FROM messages m
+          WHERE m.conversation_id = $2::uuid AND ${visibleMessageCondition('$1', 'm')}
+          ORDER BY m.envoye_le, m.id`,
+        [bob, grp],
+      );
+      expect(rows.map((r) => r.id)).toEqual([pile, apres]);
+    });
+
+    it('refuse un paramètre ou un alias SQL invalide', () => {
+      expect(() => visibleMessageCondition('1; DROP TABLE messages')).toThrow();
+      expect(() => visibleMessageCondition('$1', 'm; --')).toThrow();
     });
 
     it('un message retiré reste visible (il garde sa position)', async () => {

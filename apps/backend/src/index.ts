@@ -10,3 +10,18 @@ app.listen({ port, host }).catch((err) => {
   app.log.error(err);
   process.exit(1);
 });
+
+// Arrêt propre (Ctrl+C, `docker compose stop`) : app.close() termine les requêtes en cours
+// et déclenche les hooks onClose, dont la fermeture du pool PostgreSQL.
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    app.log.info(`${signal} reçu, arrêt du serveur`);
+    app.close().then(
+      () => process.exit(0),
+      (err: unknown) => {
+        app.log.error(err);
+        process.exit(1);
+      },
+    );
+  });
+}

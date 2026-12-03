@@ -7,6 +7,7 @@ export {
   getConversationAccess,
   getVisibleMessage,
   isGroupOwner,
+  visibleMessageCondition,
   type ConversationAccess,
   type ConversationType,
   type GroupRole,

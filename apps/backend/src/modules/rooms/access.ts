@@ -20,13 +20,50 @@ export interface ConversationAccess {
   type: ConversationType;
   /** Rôle dans le groupe ; `null` pour une conversation privée. */
   role: GroupRole | null;
-  /**
-   * Premier instant visible de l'historique : date de la dernière entrée dans le groupe.
-   * `null` pour une conversation privée (tout l'historique est visible).
-   * Les requêtes d'historique doivent filtrer `envoye_le >= visibleFrom`.
-   */
-  visibleFrom: Date | null;
   archived: boolean;
+  // Pas de date de début d'historique ici : une Date JavaScript s'arrête à la milliseconde
+  // alors que PostgreSQL stocke la microseconde. Pour filtrer l'historique, utiliser
+  // `visibleMessageCondition()`, qui compare directement avec adhesions.entree_le en SQL.
+}
+
+const PARAM = /^\$\d+$/;
+const ALIAS = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * Condition SQL « le message `alias` est visible par l'utilisateur `userParam` », à placer
+ * dans un WHERE : conversation privée dont il fait partie, ou groupe où son adhésion est
+ * ouverte et où le message a été envoyé depuis sa dernière entrée (`envoye_le >= entree_le`).
+ * La comparaison des dates reste dans PostgreSQL, à la microseconde près.
+ *
+ * Exemple (historique d'une conversation, CHAT-01) :
+ *   SELECT m.* FROM messages m
+ *    WHERE m.conversation_id = $2::uuid AND ${visibleMessageCondition('$1', 'm')}
+ *    ORDER BY m.envoye_le, m.id
+ *
+ * @param userParam paramètre SQL qui contient l'id de l'utilisateur, ex. '$1'
+ * @param alias alias de la table messages dans la requête, ex. 'm'
+ */
+export function visibleMessageCondition(userParam: string, alias = 'm'): string {
+  if (!PARAM.test(userParam) || !ALIAS.test(alias)) {
+    throw new Error('visibleMessageCondition : paramètre ou alias invalide.');
+  }
+  const user = `${userParam}::uuid`;
+  return `EXISTS (
+      SELECT 1
+        FROM conversations vc
+        JOIN utilisateurs vu ON vu.id = ${user} AND vu.etat_compte = 'actif'
+       WHERE vc.id = ${alias}.conversation_id
+         AND (
+               (vc.type = 'privee' AND ${user} IN (vc.participant_1_id, vc.participant_2_id))
+            OR (vc.type = 'groupe' AND EXISTS (
+                  SELECT 1
+                    FROM adhesions va
+                   WHERE va.conversation_id = vc.id
+                     AND va.utilisateur_id = ${user}
+                     AND va.sortie_le IS NULL
+                     AND ${alias}.envoye_le >= va.entree_le))
+             )
+    )`;
 }
 
 export interface VisibleMessage {
@@ -50,10 +87,9 @@ export async function getConversationAccess(
   const { rows } = await db.query<{
     type: ConversationType;
     role: GroupRole | null;
-    entree_le: Date | null;
     archivee_le: Date | null;
   }>(
-    `SELECT c.type, a.role, a.entree_le, c.archivee_le
+    `SELECT c.type, a.role, c.archivee_le
        FROM conversations c
        JOIN utilisateurs u ON u.id = $1::uuid AND u.etat_compte = 'actif'
        LEFT JOIN adhesions a
@@ -74,7 +110,6 @@ export async function getConversationAccess(
     conversationId,
     type: row.type,
     role: row.type === 'groupe' ? row.role : null,
-    visibleFrom: row.type === 'groupe' ? row.entree_le : null,
     archived: row.archivee_le !== null,
   };
 }
@@ -120,17 +155,8 @@ export async function getVisibleMessage(
   }>(
     `SELECT m.conversation_id, m.envoye_le, m.retire_le
        FROM messages m
-       JOIN conversations c ON c.id = m.conversation_id
-       JOIN utilisateurs u ON u.id = $1::uuid AND u.etat_compte = 'actif'
-       LEFT JOIN adhesions a
-              ON a.conversation_id = c.id
-             AND a.utilisateur_id = $1::uuid
-             AND a.sortie_le IS NULL
       WHERE m.id = $2::uuid
-        AND (
-              (c.type = 'privee' AND $1::uuid IN (c.participant_1_id, c.participant_2_id))
-           OR (c.type = 'groupe' AND a.id IS NOT NULL AND m.envoye_le >= a.entree_le)
-            )`,
+        AND ${visibleMessageCondition('$1', 'm')}`,
     [userId, messageId],
   );
 

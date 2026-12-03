@@ -79,13 +79,18 @@ Le module `rooms` expose les vérifications d'accès (`apps/backend/src/modules/
 
 | Fonction | Rôle |
 | --- | --- |
-| `getConversationAccess(db, userId, conversationId)` | Droits sur la conversation, ou `null` : paire privée, ou adhésion ouverte dans un groupe, compte `actif`. Renvoie le type, le rôle dans le groupe, `visibleFrom` (début de l'historique visible) et `archived`. |
+| `getConversationAccess(db, userId, conversationId)` | Droits sur la conversation, ou `null` : paire privée, ou adhésion ouverte dans un groupe, compte `actif`. Renvoie le type, le rôle dans le groupe et `archived`. |
 | `canRead`, `canPost`, `canManageGroup`, `isGroupOwner` | Décisions à partir de ces droits : lire, publier (pas dans une conversation archivée), gérer le groupe (propriétaire ou admin), transférer la propriété. |
 | `getVisibleMessage(db, userId, messageId)` | Le message s'il est visible (conversation accessible et, en groupe, envoyé depuis la dernière entrée), sinon `null`. Pour valider un curseur, une réponse ou un repère de lecture. |
+| `visibleMessageCondition('$1', 'm')` | Condition SQL à mettre dans le `WHERE` d'une requête sur `messages m` : le message est visible par l'utilisateur `$1`. Sert à paginer l'historique (CHAT-01). |
 
 `null` veut dire « refusé » sans préciser pourquoi : l'API répond `404`, pour ne pas révéler
 l'existence d'une conversation ou d'un message. Un administrateur de la plateforme n'a aucun accès
-particulier. Les requêtes d'historique filtrent `envoye_le >= visibleFrom` quand `visibleFrom` est renseigné.
+particulier.
+
+Pour filtrer l'historique, utiliser `visibleMessageCondition()` : la comparaison `envoye_le >= entree_le`
+reste dans PostgreSQL, à la microseconde. Une date ramenée en JavaScript (`Date`) est tronquée à la
+milliseconde et laisserait passer un message envoyé juste avant l'entrée du membre.
 
 La connexion à la base est dans `apps/backend/src/shared/db.ts` (`getPool()`, `withTransaction()`).
 
