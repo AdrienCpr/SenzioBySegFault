@@ -20,7 +20,11 @@ const authenticate = createAuthenticate({
   db: createPool(),
 });
 
-const app = buildApp({ authenticate });
+// Derrière Traefik / Nginx : TRUST_PROXY=true (ou liste d'adresses / CIDR des proxys de confiance),
+// sinon la limite de débit s'appliquerait à l'IP du proxy et donc à tous les utilisateurs ensemble.
+const trustProxy = process.env.TRUST_PROXY === 'true' ? true : process.env.TRUST_PROXY || false;
+
+const app = buildApp({ authenticate, trustProxy });
 
 app.listen({ port, host }).catch((err) => {
   app.log.error(err);

@@ -1,3 +1,4 @@
+import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import { registerRestAuth, registerSocketAuth, AuthError, type Authenticate } from './entrypoints/index.js';
@@ -5,6 +6,13 @@ import { registerRestAuth, registerSocketAuth, AuthError, type Authenticate } fr
 export interface AppOptions {
   /** Vérifie le jeton et renvoie le contexte utilisateur. Par défaut : tout est refusé (401). */
   authenticate?: Authenticate;
+  /** Limite de requêtes par IP et par fenêtre, appliquée avant la vérification du jeton. */
+  rateLimit?: { max: number; timeWindow: string | number };
+  /**
+   * À activer derrière un reverse proxy (Traefik, Nginx) pour que la limite s'applique à l'IP du client
+   * et non à celle du proxy. Valeur de l'option `trustProxy` de Fastify (true, ou adresses / CIDR des proxys).
+   */
+  trustProxy?: boolean | string;
 }
 
 declare module 'fastify' {
@@ -12,6 +20,8 @@ declare module 'fastify' {
     io: Server;
   }
 }
+
+const DEFAULT_RATE_LIMIT = { max: 100, timeWindow: '1 minute' };
 
 const refuseTout: Authenticate = async () => {
   throw new AuthError(401, 'invalid_token', 'Authentification non configurée.');
@@ -24,11 +34,15 @@ const refuseTout: Authenticate = async () => {
  */
 export function buildApp(options: AppOptions = {}): FastifyInstance {
   const authenticate = options.authenticate ?? refuseTout;
-  const app = Fastify({ logger: process.env.NODE_ENV !== 'test' });
+  const app = Fastify({ logger: process.env.NODE_ENV !== 'test', trustProxy: options.trustProxy ?? false });
 
   app.get('/health', async () => ({ status: 'ok' }));
 
-  registerRestAuth(app, authenticate);
+  // Limite les requêtes par IP (global: false : c'est notre hook d'auth qui l'appelle, voir rest-auth.ts).
+  app.register(rateLimit, { ...(options.rateLimit ?? DEFAULT_RATE_LIMIT), global: false });
+
+  // app.after() : on attend que le plugin soit chargé pour disposer de createRateLimit().
+  app.after(() => registerRestAuth(app, authenticate, app.createRateLimit()));
 
   const io = new Server(app.server);
   registerSocketAuth(io, authenticate);
