@@ -144,8 +144,6 @@ export function Messenger({ identity, api, error, logout }: {
     </header>
     {notice && <p class="app-notice" role="alert">{notice}</p>}
     {view === 'settings' ? <Settings identity={identity} preferences={preferences} me={me}
-      avatarAvailable={!!api && !!user && chat.networkAvailable} hasAvatar={!!user?.avatar_file_id}
-      avatarPending={!!chat.pendingAvatar} onAvatar={chat.updateAvatar}
       onChange={(changes) => chat.setPreferences((value) => ({ ...value, ...changes }))}
       onBack={() => setView('chat')} onLogout={signOut} /> :
       <main class="workspace" id="messagerie" data-mobile-view={room ? mobileView : 'list'} data-details={details && !!room}>

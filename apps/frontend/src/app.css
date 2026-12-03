@@ -64,7 +64,6 @@
 .icon-button:active:not(:disabled), .button:active:not(:disabled) { transform: scale(.97); }
 .button-primary { color: #fff; background: linear-gradient(135deg, var(--accent-deep), var(--accent-end)); border-color: var(--accent); }
 .button-danger { color: #ffc0d1; }
-.button-muted { color: var(--muted); }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .brand { display: inline-flex; gap: 10px; align-items: center; color: var(--text); font-size: 1.25rem; font-weight: 750; text-decoration: none; letter-spacing: -.025em; }
 .logo-mark {

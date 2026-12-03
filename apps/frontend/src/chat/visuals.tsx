@@ -24,7 +24,6 @@ const paths = {
   offline: <><path d="m3 3 18 18M2 8a16 16 0 0 1 4-2.3m4.5-1.1A16 16 0 0 1 22 8M5 12a11 11 0 0 1 5-2m6 .5a11 11 0 0 1 3 1.5M8 16a6 6 0 0 1 6-1.2M12 20h.01" /></>,
   arrowLeft: <path d="m12 19-7-7 7-7M5 12h14" />,
   x: <path d="m6 6 12 12M18 6 6 18" />,
-  image: <><rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 16-5-5L5 21" /></>,
   monitor: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></>,
   external: <path d="M13 5h6v6m0-6-9 9m7-1v6H5V7h6" />,
   check: <path d="m5 12 4 4L19 6" />,

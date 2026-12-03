@@ -1,4 +1,4 @@
-import type { Conversation, FileMeta, Membership, Message, PendingMessage, UserProfile } from './local-chat.ts'
+import type { Conversation, Membership, Message, PendingMessage, UserProfile } from './local-chat.ts'
 
 export type CreateConversation =
   | { type: 'privee'; participant_id: string }
@@ -23,11 +23,10 @@ export function createChatApi(baseUrl: URL, getAccessToken: () => Promise<string
   const base = baseUrl.href.replace(/\/$/, '')
   const request: Request = async (path, method = 'GET', data, signal) => {
     const token = await getAccessToken()
-    const form = data instanceof FormData
     const response = await fetch(base + path, {
       method, signal, redirect: 'error', cache: 'no-store',
-      headers: { Authorization: `Bearer ${token}`, ...(data && !form && { 'Content-Type': 'application/json' }) },
-      body: form ? data : data ? JSON.stringify(data) : undefined,
+      headers: { Authorization: `Bearer ${token}`, ...(data && { 'Content-Type': 'application/json' }) },
+      body: data ? JSON.stringify(data) : undefined,
     })
     if (!response.ok) {
       const error = await response.json().catch(() => null) as { message?: string } | null
@@ -86,14 +85,6 @@ export function createChatApi(baseUrl: URL, getAccessToken: () => Promise<string
     react: (id: string, emoji: string, add: boolean) => request<void>(
       `/messages/${encodeURIComponent(id)}/reactions/${encodeURIComponent(emoji)}`, add ? 'PUT' : 'DELETE',
     ),
-    uploadAvatar: (file: File) => {
-      const form = new FormData()
-      form.append('usage', 'avatar')
-      form.append('file', file)
-      return request<FileMeta>('/files', 'POST', form)
-    },
-    avatarStatus: (id: string) => request<FileMeta>(filePath(id)),
-    setAvatar: (avatar_file_id: string | null) => request<UserProfile>('/me', 'PATCH', { avatar_file_id }),
     avatarUrl: (id: string, signal?: AbortSignal) => request<{ url: string; expires_at: string }>(
       filePath(id) + '/download', 'GET', undefined, signal,
     ),

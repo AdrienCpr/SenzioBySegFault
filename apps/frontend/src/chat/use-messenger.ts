@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ChatApiError, describeError } from './chat-api.ts'
 import type { ChatApi, CreateConversation } from './chat-api.ts'
 import { clearLegacyChat, loadPreferences, savePreferences } from './local-chat.ts'
-import type { Conversation, FileMeta, Identity, Message, PendingMessage, UserProfile } from './local-chat.ts'
+import type { Conversation, Identity, Message, PendingMessage, UserProfile } from './local-chat.ts'
 
 type History = { id: string; messages: Message[]; hasMore: boolean }
 
@@ -18,7 +18,6 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
   const [contacts, setContacts] = useState<UserProfile[]>([])
   const [user, setUser] = useState<UserProfile>()
   const [avatar, setAvatar] = useState<string | null>(null)
-  const [pendingAvatar, setPendingAvatar] = useState<FileMeta>()
   const [cursor, setCursor] = useState<string | null>(null)
   const [history, setHistory] = useState<History>()
   const [loadingHistory, setLoadingHistory] = useState(false)
@@ -226,26 +225,6 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     }
   }
 
-  async function updateAvatar(file?: File | null) {
-    if (!api) throw new Error('Le service de fichiers est indisponible.')
-    if (file === null) {
-      const updated = await api.setAvatar(null)
-      if (!ending.current) { setUser(updated); setPendingAvatar(undefined) }
-      return
-    }
-    const uploaded = file ? await api.uploadAvatar(file) : pendingAvatar && await api.avatarStatus(pendingAvatar.id)
-    if (!uploaded || ending.current) return
-    if (uploaded.etat === 'refuse' || uploaded.etat === 'retire') {
-      setPendingAvatar(undefined)
-      throw new Error('Cette photo a été refusée.')
-    }
-    setPendingAvatar(uploaded)
-    if (uploaded.etat === 'valide') {
-      const updated = await api.setAvatar(uploaded.id)
-      if (!ending.current) { setUser(updated); setPendingAvatar(undefined) }
-    }
-  }
-
   function clearSession() {
     ending.current = true
     setClosing(true)
@@ -254,7 +233,6 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
     setContacts([])
     setUser(undefined)
     setAvatar(null)
-    setPendingAvatar(undefined)
     setHistory(undefined)
     setQueue([])
     setCursor(null)
@@ -263,9 +241,9 @@ export function useMessenger(identity: Identity, api: ChatApi | undefined, curre
   }
 
   return {
-    preferences, setPreferences, stored, networkAvailable, conversations, contacts, user, avatar, pendingAvatar,
+    preferences, setPreferences, stored, networkAvailable, conversations, contacts, user, avatar,
     cursor, history: activeHistory, loadingHistory, queue, sendError, serviceError, updateConversation, forgetGroup,
-    loadMoreConversations, loadOlder, createConversation, sendMessage, react, markRead, updateAvatar, clearSession,
+    loadMoreConversations, loadOlder, createConversation, sendMessage, react, markRead, clearSession,
     retrySending: () => setSendError(undefined),
   }
 }

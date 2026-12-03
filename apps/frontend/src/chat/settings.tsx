@@ -1,5 +1,4 @@
-import type { TargetedEvent } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { accents } from './local-chat.ts'
 import type { Identity, Member, Preferences, PresenceVisibility, TextSize } from './local-chat.ts'
 import { Avatar, Icon } from './visuals.tsx'
@@ -14,48 +13,16 @@ const tabs: { key: SettingsTab; title: string; icon: IconName }[] = [
   { key: 'privacy', title: 'Confidentialité', icon: 'shield' },
 ]
 
-const photoFormats = ['image/jpeg', 'image/png', 'image/webp']
-
-export function Settings({ identity, preferences, me, avatarAvailable, hasAvatar, avatarPending, onAvatar, onChange, onBack, onLogout }: {
+export function Settings({ identity, preferences, me, onChange, onBack, onLogout }: {
   identity: Identity
   preferences: Preferences
   me: Member
-  avatarAvailable: boolean
-  hasAvatar: boolean
-  avatarPending: boolean
-  onAvatar: (file?: File | null) => Promise<void>
   onChange: (patch: Partial<Preferences>) => void
   onBack: () => void
   onLogout: () => void
 }) {
   const [tab, setTab] = useState<SettingsTab>('profile')
   const [feedback, setFeedback] = useState('')
-  const [photoError, setPhotoError] = useState('')
-  const [photoLoading, setPhotoLoading] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
-
-  function changePhoto(event: TargetedEvent<HTMLInputElement, Event>) {
-    const file = event.currentTarget.files?.[0]
-    event.currentTarget.value = ''
-    if (!file || !avatarAvailable) return
-    if (!photoFormats.includes(file.type)) {
-      setPhotoError('Choisis une image JPG, PNG ou WebP.')
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setPhotoError('La photo doit faire 5 Mo maximum.')
-      return
-    }
-    void submitAvatar(file)
-  }
-
-  async function submitAvatar(file?: File | null) {
-    setPhotoError('')
-    setPhotoLoading(true)
-    try { await onAvatar(file) }
-    catch (error) { setPhotoError(error instanceof Error ? error.message : 'La photo est indisponible.') }
-    finally { setPhotoLoading(false) }
-  }
 
   function switchTab(next: SettingsTab) {
     setFeedback('')
@@ -81,27 +48,6 @@ export function Settings({ identity, preferences, me, avatarAvailable, hasAvatar
             <Avatar member={me} size="large" presence={preferences.presenceVisibility !== 'hidden'} />
             <div class="min-width"><strong>{me.name}</strong><span>{identity.email}</span></div>
           </div>
-        </div>
-        <div class="settings-box">
-          <div class="settings-row">
-            <div><strong>Photo de profil</strong><small>JPG, PNG ou WebP, jusqu’à 5 Mo.</small></div>
-            <div class="button-row">
-              <input ref={fileInput} type="file" accept={photoFormats.join(',')} hidden
-                onChange={(event) => { void changePhoto(event) }} />
-              <button type="button" class="button" disabled={photoLoading || !avatarAvailable} onClick={() => fileInput.current?.click()}>
-                <Icon name="image" /> {photoLoading ? 'Chargement…' : 'Changer la photo'}
-              </button>
-              {hasAvatar && <button type="button" class="button button-muted" disabled={photoLoading || !avatarAvailable}
-                onClick={() => { void submitAvatar(null) }}>Retirer la photo</button>}
-            </div>
-          </div>
-          {photoError && <p class="form-error" role="alert">{photoError}</p>}
-          {!avatarAvailable && <p>La photo de profil sera modifiable quand le service de fichiers sera disponible.</p>}
-          {avatarPending && <div class="settings-row">
-            <p role="status">La photo est en cours de validation.</p>
-            <button type="button" class="button" disabled={photoLoading || !avatarAvailable}
-              onClick={() => { void submitAvatar() }}>Vérifier la validation</button>
-          </div>}
         </div>
       </div>}
 
