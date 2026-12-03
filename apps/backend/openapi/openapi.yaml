@@ -1,0 +1,493 @@
+openapi: 3.1.0
+
+info:
+  title: Senzio API
+  version: 0.1.0
+  description: |
+    API REST du backend Senzio (monolithe modulaire Fastify + Socket.IO).
+
+    **Statut : contrat de conception, aucune de ces routes n'est encore implémentée.**
+    Ce fichier couvre uniquement les trois routes du ticket CHAT-01 :
+    `GET /conversations`, `POST /conversations` et `GET /conversations/{id}/messages`.
+    Les autres routes (membres, envoi de message, fichiers, appels…) seront ajoutées par leurs tickets.
+    Les appels, la présence et la diffusion des messages passent par **Socket.IO** et ne figurent pas ici.
+
+    ## Authentification et scope Entra
+
+    Chaque requête porte `Authorization: Bearer <jeton d'accès Entra ID>`, obtenu par MSAL (OIDC code + PKCE).
+
+    | Élément | Valeur |
+    | --- | --- |
+    | **Scope demandé par MSAL** | `api://SENZIO_API_CLIENT_ID/access_as_user` |
+    | **Appel MSAL** | `acquireTokenSilent({ scopes: ['api://SENZIO_API_CLIENT_ID/access_as_user'] })` |
+    | **Claim `aud` attendue** | l'identifiant d'application (client ID) de l'enregistrement « Senzio API » |
+    | **Claim `iss` attendue** | `https://login.microsoftonline.com/<tid>/v2.0` (tenant ISEN) |
+    | **Claim `scp` attendue** | contient `access_as_user` |
+
+    `SENZIO_API_CLIENT_ID` est à remplacer par l'identifiant de l'enregistrement d'application de l'API
+    (l'URI d'ID d'application `api://…` et le scope `access_as_user` sont à exposer dans cet enregistrement,
+    avec `requestedAccessTokenVersion: 2` dans son manifeste pour obtenir des jetons v2).
+
+    Le scope `User.Read` que déclare aujourd'hui le frontend cible **Microsoft Graph** : un jeton obtenu avec lui
+    a Graph pour audience et l'API Senzio doit le rejeter. Le frontend doit demander `access_as_user` pour appeler
+    cette API. Un jeton Entra ne vise qu'une seule ressource à la fois : un éventuel appel à Graph demande son propre jeton.
+
+    L'identité est résolue par `(entra_tenant_id, entra_object_id)` (`tid`, `oid` du jeton).
+
+    - `401` : jeton absent, illisible, expiré, signature, issuer ou audience invalides.
+    - `403` : jeton valide mais scope `access_as_user` absent (`code: insufficient_scope`) ou compte `suspendu` (`code: account_suspended`).
+
+    ## Droits d'accès
+
+    Une conversation est accessible à ses deux participants (privée) ou à ses membres **actifs** (groupe).
+    Un administrateur de la plateforme n'a aucun accès aux conversations dont il n'est pas membre.
+    Une conversation absente ou non accessible renvoie `404`, sans distinguer les deux cas.
+
+    ## Pagination
+
+    Deux mécanismes, tous deux par curseur (clé d'ordre, jamais par décalage) :
+
+    - **Conversations** : `limit` + `cursor` opaque, la réponse porte `next_cursor`.
+    - **Messages** : `limit` + `before` **ou** `after`, qui sont des identifiants de message.
+      Les règles complètes (ordre, exclusivité, visibilité du curseur) sont décrites sur `GET /conversations/{id}/messages`.
+
+servers:
+  - url: /api/v1
+    description: Préfixe de l'API métier (à confirmer lors de l'enregistrement des modules)
+
+tags:
+  - name: Conversations
+    description: Module Salons et messages - conversations privées et groupes
+  - name: Messages
+    description: Module Salons et messages - historique
+
+security:
+  - entraId: ['api://SENZIO_API_CLIENT_ID/access_as_user']
+
+paths:
+  /conversations:
+    get:
+      operationId: listConversations
+      tags: [Conversations]
+      summary: Lister mes conversations
+      description: |
+        Uniquement les conversations dont je suis participant (paire privée) ou membre actif (groupe).
+
+        **Ordre stable** : `(derniere_activite DESC, id DESC)`. `derniere_activite` est la date d'envoi du dernier message
+        visible de la conversation, ou `creee_le` si elle n'a aucun message visible. L'identifiant départage deux dates identiques.
+
+        **Pagination** : `cursor` est opaque (il encode la clé d'ordre et l'identifiant de la dernière conversation de la page).
+        Le client le copie depuis `next_cursor` sans l'interpréter. `next_cursor` vaut `null` sur la dernière page.
+        Un curseur illisible, ou émis pour d'autres filtres (`type`, `archived`), donne `400` avec `code: invalid_cursor`.
+
+        **Droits** : pour un groupe, `dernier_message`, `derniere_activite` et `non_lus` ne tiennent compte que des messages
+        visibles par l'utilisateur, c'est-à-dire envoyés depuis son entrée la plus récente dans le groupe.
+      parameters:
+        - name: type
+          in: query
+          description: Ne renvoyer que les conversations de ce type.
+          schema: { $ref: '#/components/schemas/ConversationType' }
+        - name: archived
+          in: query
+          description: |
+            `false` (défaut) : conversations actives. `true` : conversations archivées uniquement.
+          schema: { type: boolean, default: false }
+        - { $ref: '#/components/parameters/Limit' }
+        - name: cursor
+          in: query
+          description: Valeur de `next_cursor` de la page précédente. Absent pour la première page.
+          schema: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: Page de conversations, de la plus récemment active à la moins récente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationPage' }
+        '400':
+          description: '`limit`, `type`, `archived` ou `cursor` invalide'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                invalidCursor:
+                  summary: Curseur illisible
+                  value: { statusCode: 400, error: Bad Request, code: invalid_cursor, message: Curseur invalide }
+                invalidLimit:
+                  summary: limit hors bornes
+                  value: { statusCode: 400, error: Bad Request, code: FST_ERR_VALIDATION, message: 'querystring/limit must be <= 100' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+    post:
+      operationId: createConversation
+      tags: [Conversations]
+      summary: Créer une conversation privée ou un groupe
+      description: |
+        Le champ `type` choisit le schéma du corps.
+
+        **`privee`** : conversation entre l'utilisateur courant et `participant_id` (un autre utilisateur actif).
+        La paire est ordonnée et unique, **même après archivage**. Si elle existe déjà, la conversation existante est
+        renvoyée avec `200`, telle quelle : une conversation archivée reste archivée (`archivee_le` renseigné).
+        Deux créations simultanées de la même paire donnent une seule conversation (`201` puis `200`).
+
+        **`groupe`** : `titre` est obligatoire. Le créateur devient `proprietaire` et reçoit une adhésion ouverte.
+        Chaque identifiant de `member_ids` reçoit une adhésion `membre` ouverte à la date de création.
+        Le créateur éventuellement présent dans `member_ids` et les doublons sont ignorés.
+        Un groupe est créé à chaque appel réussi : la route n'est pas idempotente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/CreatePrivateConversation'
+                - $ref: '#/components/schemas/CreateGroupConversation'
+              discriminator:
+                propertyName: type
+                mapping:
+                  privee: '#/components/schemas/CreatePrivateConversation'
+                  groupe: '#/components/schemas/CreateGroupConversation'
+            examples:
+              privee:
+                summary: Conversation privée
+                value: { type: privee, participant_id: 3f2b8c1e-5a47-4d9e-9b6a-1c7e2d4f8a10 }
+              groupe:
+                summary: Groupe avec deux membres
+                value: { type: groupe, titre: Projet CIR, member_ids: [3f2b8c1e-5a47-4d9e-9b6a-1c7e2d4f8a10, 8d1e6a47-2b3c-4f50-a9d7-5e0c1b2f3a64] }
+      responses:
+        '200':
+          description: La paire privée existait déjà, conversation existante renvoyée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '201':
+          description: Conversation créée
+          headers:
+            Location:
+              description: URL de la conversation créée (`/api/v1/conversations/{id}`).
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400':
+          description: |
+            Corps invalide : `type` absent ou inconnu, `titre` absent, vide ou composé uniquement d'espaces pour un groupe,
+            `participant_id` ou un identifiant de `member_ids` qui n'est pas un UUID, `participant_id` absent,
+            ou `participant_id` égal à l'utilisateur courant (`code: invalid_participant`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                missingTitle:
+                  summary: Groupe sans titre
+                  value: { statusCode: 400, error: Bad Request, code: FST_ERR_VALIDATION, message: "body must have required property 'titre'" }
+                selfPair:
+                  summary: Conversation privée avec soi-même
+                  value: { statusCode: 400, error: Bad Request, code: invalid_participant, message: Le participant doit être un autre utilisateur }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: |
+            `participant_id` ou un identifiant de `member_ids` ne correspond à aucun utilisateur actif
+            (`code: participant_not_found`). Aucune conversation n'est créée.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /conversations/{id}/messages:
+    get:
+      operationId: listMessages
+      tags: [Messages]
+      summary: Historique paginé des messages
+      description: |
+        ## Ordre stable
+
+        Les messages sont totalement ordonnés par **`(envoye_le, id)` croissant**. `envoye_le` est attribué par le serveur
+        à l'enregistrement du message ; `id` départage deux messages de même date. La pagination compare ce couple
+        (pagination par clé, jamais par décalage), donc un message reçu pendant la lecture ne décale pas les pages
+        et aucun message n'est renvoyé deux fois ni sauté entre deux pages.
+
+        Les `items` d'une page sont **toujours dans l'ordre croissant**, quel que soit le mode.
+
+        ## `before` et `after` sont mutuellement exclusifs
+
+        | Paramètres | Résultat |
+        | --- | --- |
+        | aucun | les `limit` derniers messages visibles (fenêtre la plus récente) |
+        | `before=M` | les `limit` messages visibles immédiatement **antérieurs** à `M` (`M` exclu) |
+        | `after=M` | les `limit` messages visibles immédiatement **postérieurs** à `M` (`M` exclu) |
+        | `before` **et** `after` | `400` avec `code: cursor_conflict` |
+
+        `has_more` vaut `true` s'il reste des messages visibles au-delà de la page dans la direction demandée
+        (plus anciens pour `before` ou sans curseur, plus récents pour `after`).
+        Page suivante : `before = items[0].id` pour remonter, `after = items[items.length - 1].id` pour descendre.
+        Une page vide a `items: []` et `has_more: false`.
+
+        ## Le curseur doit désigner un message que le membre peut voir
+
+        `M` est accepté seulement si les trois conditions sont vraies : le message existe, il appartient à la conversation
+        `{id}`, et il est **visible** par l'utilisateur courant (voir ci-dessous). Sinon la réponse est `400` avec
+        `code: invalid_cursor`, **identique dans les trois cas**, pour ne pas révéler l'existence d'un message
+        d'une autre conversation ou antérieur à l'entrée du membre. Un message retiré (`retire_le` renseigné)
+        reste un curseur valide : il garde sa position.
+
+        ## Fenêtre de visibilité
+
+        - **Conversation privée** : tous les messages de la conversation sont visibles par les deux participants.
+        - **Groupe** : seuls les messages avec `envoye_le >=` la date d'entrée (`entree_le`) de la **dernière adhésion**
+          du membre sont visibles, pièces jointes comprises. Cette borne s'applique aux messages renvoyés **et** au curseur.
+          Remonter dans l'historique s'arrête à la borne : `has_more` vaut `false` quand elle est atteinte.
+          Exemple : Bob entre lundi, quitte mercredi, revient vendredi. Il ne voit que les messages envoyés depuis vendredi,
+          même si des messages de jeudi existent. Un curseur mémorisé avant son retour désigne désormais un message
+          non visible : `400 invalid_cursor`, et le client recharge sans curseur.
+        - Un utilisateur qui n'est plus membre actif du groupe reçoit `404`.
+
+        ## Rattrapage après une coupure Socket.IO
+
+        Le client rappelle la route avec `after=<id du dernier message reçu>` jusqu'à `has_more: false`.
+        La reprise peut renvoyer des messages déjà reçus par Socket.IO : le client dédoublonne par `id`.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - { $ref: '#/components/parameters/Limit' }
+        - name: before
+          in: query
+          description: |
+            Identifiant d'un message visible de cette conversation : renvoie les messages antérieurs.
+            Exclusif avec `after`.
+          schema: { type: string, format: uuid }
+        - name: after
+          in: query
+          description: |
+            Identifiant d'un message visible de cette conversation : renvoie les messages postérieurs.
+            Exclusif avec `before`.
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Page de messages, dans l'ordre `(envoye_le, id)` croissant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessagePage' }
+        '400':
+          description: |
+            `id`, `before` ou `after` qui n'est pas un UUID (`code: FST_ERR_VALIDATION`, rejeté avant toute requête SQL),
+            `limit` invalide, `before` et `after` fournis ensemble (`code: cursor_conflict`),
+            ou curseur inconnu, d'une autre conversation ou non visible (`code: invalid_cursor`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                cursorConflict:
+                  summary: before et after fournis ensemble
+                  value: { statusCode: 400, error: Bad Request, code: cursor_conflict, message: before et after sont mutuellement exclusifs }
+                invalidCursor:
+                  summary: Curseur inconnu, d'une autre conversation ou antérieur à l'entrée du membre
+                  value: { statusCode: 400, error: Bad Request, code: invalid_cursor, message: Curseur invalide }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    entraId:
+      type: oauth2
+      description: |
+        Microsoft Entra ID, flux code d'autorisation avec PKCE (MSAL côté navigateur).
+        Remplacer `TENANT_ID` par l'identifiant du tenant ISEN et `SENZIO_API_CLIENT_ID` par celui de l'enregistrement de l'API.
+        Le jeton d'accès est transmis dans `Authorization: Bearer`.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/authorize
+          tokenUrl: https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/token
+          scopes:
+            'api://SENZIO_API_CLIENT_ID/access_as_user': Accéder à l'API Senzio au nom de l'utilisateur connecté
+
+  parameters:
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la conversation.
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      description: Nombre maximal d'éléments par page.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+
+  responses:
+    Unauthorized:
+      description: Jeton absent, illisible, expiré, ou signature, issuer ou audience invalides
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: |
+        Jeton valide mais scope `access_as_user` absent (`code: insufficient_scope`),
+        ou compte `suspendu` (`code: account_suspended`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Conversation absente, ou non accessible à l'utilisateur (non participant, plus membre actif)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Error:
+      type: object
+      required: [statusCode, error, message]
+      description: Format d'erreur par défaut de Fastify, complété d'un code applicatif.
+      properties:
+        statusCode: { type: integer }
+        error: { type: string }
+        message: { type: string }
+        code:
+          type: string
+          description: |
+            Code applicatif. Valeurs de ce ticket : `invalid_cursor`, `cursor_conflict`, `invalid_participant`,
+            `participant_not_found`, `insufficient_scope`, `account_suspended`.
+            Les erreurs de validation de schéma portent le code Fastify `FST_ERR_VALIDATION`.
+
+    ConversationType:
+      type: string
+      enum: [privee, groupe]
+
+    CreatePrivateConversation:
+      type: object
+      additionalProperties: false
+      required: [type, participant_id]
+      properties:
+        type: { type: string, const: privee }
+        participant_id:
+          type: string
+          format: uuid
+          description: Identifiant de l'autre utilisateur. Doit différer de l'utilisateur courant.
+    CreateGroupConversation:
+      type: object
+      additionalProperties: false
+      required: [type, titre]
+      properties:
+        type: { type: string, const: groupe }
+        titre:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Titre du groupe. Au moins un caractère autre qu'un espace (la base refuse un titre fait uniquement d'espaces).
+        member_ids:
+          type: array
+          description: Membres initiaux, en plus du créateur. Doublons et créateur ignorés.
+          items: { type: string, format: uuid }
+
+    Conversation:
+      type: object
+      required: [id, type, creee_par_id, creee_le, derniere_activite, non_lus]
+      properties:
+        id: { type: string, format: uuid }
+        type: { $ref: '#/components/schemas/ConversationType' }
+        titre:
+          type: [string, 'null']
+          description: Obligatoire pour un groupe, `null` pour une conversation privée.
+        creee_par_id: { type: string, format: uuid }
+        participant_ids:
+          type: array
+          description: Les deux utilisateurs d'une conversation privée. Absent pour un groupe.
+          minItems: 2
+          maxItems: 2
+          items: { type: string, format: uuid }
+        creee_le: { type: string, format: date-time }
+        archivee_le: { type: [string, 'null'], format: date-time }
+        derniere_activite:
+          type: string
+          format: date-time
+          description: Date d'envoi du dernier message visible, sinon `creee_le`. Clé du tri de la liste.
+        dernier_message:
+          description: Dernier message visible par l'utilisateur, ou `null` s'il n'y en a aucun.
+          anyOf:
+            - $ref: '#/components/schemas/Message'
+            - type: 'null'
+        non_lus:
+          type: integer
+          minimum: 0
+          description: Messages visibles postérieurs au repère de lecture de l'utilisateur courant.
+    ConversationPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Conversation' }
+        next_cursor:
+          type: [string, 'null']
+          description: Curseur opaque de la page suivante, `null` sur la dernière page.
+
+    Message:
+      type: object
+      required: [id, conversation_id, auteur_id, envoye_le]
+      properties:
+        id: { type: string, format: uuid }
+        conversation_id: { type: string, format: uuid }
+        auteur_id: { type: string, format: uuid }
+        texte:
+          type: [string, 'null']
+          description: '`null` pour un message retiré ou composé uniquement de pièces jointes.'
+        repond_a_id: { type: [string, 'null'], format: uuid }
+        mentions:
+          type: array
+          items: { type: string, format: uuid }
+        reactions:
+          type: array
+          items: { $ref: '#/components/schemas/ReactionSummary' }
+        pieces_jointes:
+          type: array
+          description: |
+            Un fichier retiré reste listé avec `etat: retire` pour que l'interface l'affiche comme supprimé,
+            mais aucune URL de téléchargement n'est délivrée (le téléchargement exige `etat = valide`).
+          items: { $ref: '#/components/schemas/FileMeta' }
+        envoye_le:
+          type: string
+          format: date-time
+          description: Date d'envoi attribuée par le serveur. Première clé de l'ordre `(envoye_le, id)`.
+        modifie_le: { type: [string, 'null'], format: date-time }
+        retire_le:
+          type: [string, 'null']
+          format: date-time
+          description: Renseigné pour un message retiré, qui garde sa position dans l'historique.
+    MessagePage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          description: Messages dans l'ordre `(envoye_le, id)` croissant.
+          items: { $ref: '#/components/schemas/Message' }
+        has_more:
+          type: boolean
+          description: |
+            Il reste des messages visibles au-delà de la page, dans la direction demandée
+            (plus anciens pour `before` ou sans curseur, plus récents pour `after`).
+
+    ReactionSummary:
+      type: object
+      required: [emoji, count, user_ids]
+      properties:
+        emoji: { type: string }
+        count: { type: integer, minimum: 0 }
+        user_ids:
+          type: array
+          items: { type: string, format: uuid }
+
+    FileMeta:
+      type: object
+      required: [id, usage, etat, nom_original, type_mime, taille_octets]
+      properties:
+        id: { type: string, format: uuid }
+        usage:
+          type: string
+          enum: [avatar, piece_jointe]
+        etat:
+          type: string
+          enum: [en_attente, valide, refuse, retire]
+        nom_original: { type: string }
+        type_mime: { type: string }
+        taille_octets: { type: integer, minimum: 0, description: Taille en octets. }
