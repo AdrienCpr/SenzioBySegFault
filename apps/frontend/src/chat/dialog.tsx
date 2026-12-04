@@ -2,10 +2,11 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useRef } from 'preact/hooks'
 import { Icon } from './visuals.tsx'
 
-export function Dialog({ title, onClose, children }: {
+export function Dialog({ title, onClose, children, className = '' }: {
   title: string
   onClose: () => void
   children: ComponentChildren
+  className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -20,7 +21,7 @@ export function Dialog({ title, onClose, children }: {
     }
   }, [])
 
-  return <dialog ref={ref} aria-labelledby={titleId} class="chat-dialog"
+  return <dialog ref={ref} aria-labelledby={titleId} class={`chat-dialog ${className}`.trim()}
     onCancel={(event) => { event.preventDefault(); onClose() }}>
     <header class="dialog-head">
       <h2 id={titleId}>{title}</h2>

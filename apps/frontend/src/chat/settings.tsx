@@ -1,16 +1,18 @@
 import { useState } from 'preact/hooks'
+import { DevicePreview } from '../calls/CallDialog.tsx'
 import { accents } from './local-chat.ts'
 import type { Identity, Member, Preferences, PresenceVisibility, TextSize } from './local-chat.ts'
 import { Avatar, Icon } from './visuals.tsx'
 import type { IconName } from './visuals.tsx'
 
-type SettingsTab = 'profile' | 'appearance' | 'account' | 'privacy'
+type SettingsTab = 'profile' | 'appearance' | 'account' | 'privacy' | 'calls'
 
 const tabs: { key: SettingsTab; title: string; icon: IconName }[] = [
   { key: 'profile', title: 'Mon profil', icon: 'user' },
   { key: 'appearance', title: 'Apparence', icon: 'palette' },
   { key: 'account', title: 'Compte et sécurité', icon: 'lock' },
   { key: 'privacy', title: 'Confidentialité', icon: 'shield' },
+  { key: 'calls', title: 'Appels', icon: 'phone' },
 ]
 
 export function Settings({ identity, preferences, me, onChange, onBack, onLogout }: {
@@ -23,6 +25,7 @@ export function Settings({ identity, preferences, me, onChange, onBack, onLogout
 }) {
   const [tab, setTab] = useState<SettingsTab>('profile')
   const [feedback, setFeedback] = useState('')
+  const [testingDevices, setTestingDevices] = useState(false)
 
   function switchTab(next: SettingsTab) {
     setFeedback('')
@@ -125,6 +128,19 @@ export function Settings({ identity, preferences, me, onChange, onBack, onLogout
           <p>La préférence est enregistrée sur ce navigateur. Elle s’appliquera quand le service de présence sera connecté.</p>
         </div>
         <p class="settings-feedback" role="status">{feedback}</p>
+      </div>}
+
+      {tab === 'calls' && <div class="settings-section">
+        <h1>Appels</h1>
+        <p class="settings-subtitle">Vérifie tes périphériques avant de rejoindre un appel.</p>
+        <div class="settings-box">
+          <div class="button-row">
+            <button type="button" class="button" onClick={() => setTestingDevices(true)}>
+              <Icon name="camera" /> Tester le micro et la caméra
+            </button>
+          </div>
+        </div>
+        {testingDevices && <DevicePreview me={me} onClose={() => setTestingDevices(false)} />}
       </div>}
     </section>
   </main>
