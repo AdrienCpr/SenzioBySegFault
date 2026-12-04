@@ -209,17 +209,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Installer ClamAV et scanner les fichiers versionnés
+      - name: Scanner les fichiers versionnés avec ClamAV
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
-          mkdir -p "$RUNNER_TEMP/clamav-db" "$RUNNER_TEMP/clamav-source"
-          printf 'DatabaseDirectory %s\nDatabaseMirror database.clamav.net\n' \
-            "$RUNNER_TEMP/clamav-db" > "$RUNNER_TEMP/freshclam.conf"
-          freshclam --config-file="$RUNNER_TEMP/freshclam.conf"
+          mkdir -p "$RUNNER_TEMP/clamav-source"
           git archive HEAD | tar -xf - -C "$RUNNER_TEMP/clamav-source"
-          clamscan --recursive --infected --database="$RUNNER_TEMP/clamav-db" "$RUNNER_TEMP/clamav-source"
+          docker run --rm --pull always --entrypoint /bin/sh \
+            --mount "type=bind,source=$RUNNER_TEMP/clamav-source,target=/source,readonly" \
+            clamav/clamav:stable -ec '
+              freshclam --stdout
+              clamscan --recursive --infected --fail-if-cvd-older-than=7 /source
+            '
 
   # Job unique à rendre obligatoire dans les règles de branche :
   # il échoue si un job a échoué ou a été annulé, et passe si les jobs ont réussi ou ont été ignorés.
