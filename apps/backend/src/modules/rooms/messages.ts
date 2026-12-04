@@ -18,13 +18,14 @@ export interface SendMessageInput {
 
 /**
  * Enregistre un message texte. `created` vaut false quand le même `id_envoi_client` a déjà été
- * enregistré (renvoi après une coupure) : le message existant est renvoyé et ne doit pas être rediffusé.
+ * enregistré (renvoi après une coupure) : le message existant est renvoyé.
+ * `recipients` : membres actuels de la conversation, à qui diffuser le message.
  */
 export async function sendMessage(
   pool: ConnectionSource,
   userId: string,
   input: SendMessageInput,
-): Promise<{ created: boolean; message: Record<string, unknown> }> {
+): Promise<{ created: boolean; message: Record<string, unknown>; recipients: string[] }> {
   const conversationId = input.conversation_id.toLowerCase();
   const sendId = input.id_envoi_client.toLowerCase();
   const replyTo = input.repond_a_id ? input.repond_a_id.toLowerCase() : null;
@@ -74,10 +75,12 @@ export async function sendMessage(
       id = row.id;
     }
 
-    // Construit avant le COMMIT : si la lecture échoue, rien n'est enregistré.
+    // Message et destinataires lus avant le COMMIT : si une lecture échoue, rien n'est enregistré,
+    // et après le COMMIT il ne reste qu'à diffuser (opération en mémoire, qui ne peut pas échouer).
     const message = await getMessageJson(tx, id!);
     if (!message) throw new Error(`Message ${id} introuvable juste après son enregistrement.`);
-    return { created, message };
+    const recipients = await getConversationMemberIds(tx, conversationId);
+    return { created, message, recipients };
   }, pool);
 }
 

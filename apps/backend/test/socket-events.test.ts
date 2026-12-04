@@ -28,6 +28,7 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
   const sockets: TestSocket[] = [];
   let app: FastifyInstance;
   let baseUrl: string;
+  let contactsDelay = 0;
 
   beforeAll(async () => {
     const client = await pool.connect();
@@ -36,13 +37,22 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
     } finally {
       client.release();
     }
-    app = buildApp({ db: pool, authenticate, rateLimit: { max: 10_000, timeWindow: '1 minute' } });
+    // Requêtes passées au pool, sauf la recherche des contacts, ralentie à la demande (course de présence).
+    const db = {
+      query: async (text: string, values?: unknown[]) => {
+        if (contactsDelay > 0 && text.includes('FROM adhesions moi')) await sleep(contactsDelay);
+        return pool.query(text, values);
+      },
+      connect: () => pool.connect(),
+    } as unknown as pg.Pool;
+    app = buildApp({ db, authenticate, rateLimit: { max: 10_000, timeWindow: '1 minute' } });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const address = app.server.address();
     baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
   });
 
   afterEach(() => {
+    contactsDelay = 0;
     for (const socket of sockets.splice(0)) socket.disconnect();
   });
 
@@ -106,7 +116,7 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
     await expect(connecter()).rejects.toMatchObject({ data: { statusCode: 401 } });
   });
 
-  it('envoie un message, le diffuse aux membres et pas aux autres, sans doublon au renvoi', async () => {
+  it('envoie un message, le diffuse aux membres et pas aux autres, sans doublon, et rediffuse au renvoi', async () => {
     const alice = await utilisateur('Alice');
     const bob = await utilisateur('Bob');
     const dave = await utilisateur('Dave');
@@ -124,9 +134,13 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
 
     const renvoi = await emettre(sa, 'send_message', { conversation_id: conv.id, id_envoi_client: idEnvoi, texte: 'Salut' });
     expect(renvoi.message.id).toBe(ack.message.id);
+    // Rediffusé (rattrape une diffusion perdue), mais toujours le même message : le client dédoublonne par id.
     await sleep(200);
-    expect(sb.received.filter(([e]) => e === 'new_message')).toHaveLength(1);
+    const recus = sb.received.filter(([e]) => e === 'new_message').map(([, m]) => m.id);
+    expect(recus).toEqual([ack.message.id, ack.message.id]);
     expect(recu(sd, 'new_message')).toBe(false);
+    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM messages WHERE id_envoi_client = $1`, [idEnvoi]);
+    expect(rows[0].n).toBe(1);
 
     const intrus = await emettre(sd, 'send_message', { conversation_id: conv.id, id_envoi_client: crypto.randomUUID(), texte: 'x' });
     expect(intrus).toEqual({ ok: false, error: expect.objectContaining({ code: 'not_found' }) });
@@ -168,6 +182,56 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
 
     sb.disconnect();
     expect(await attendre(sa, 'typing', (d) => d.user_id === bob && d.typing === false)).toBe(true);
+  });
+
+  it('ne relaie plus typing à un membre retiré du groupe depuis son join_room', async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    const groupe = await creer(alice, { type: 'groupe', titre: 'G', member_ids: [bob] });
+    const [sa, sb] = [await connecter(alice), await connecter(bob)];
+    expect(await emettre(sa, 'join_room', { conversation_id: groupe.id })).toEqual({ ok: true });
+    expect(await emettre(sb, 'join_room', { conversation_id: groupe.id })).toEqual({ ok: true });
+
+    await pool.query(`UPDATE adhesions SET sortie_le = now() WHERE conversation_id = $1 AND utilisateur_id = $2`, [
+      groupe.id,
+      bob,
+    ]);
+    expect(await emettre(sa, 'typing', { conversation_id: groupe.id, typing: true })).toEqual({ ok: true });
+    await sleep(200);
+    expect(recu(sb, 'typing')).toBe(false);
+    expect((await emettre(sb, 'typing', { conversation_id: groupe.id, typing: true })).error.code).toBe('not_found');
+    expect(recu(sa, 'typing')).toBe(false);
+  });
+
+  it("traite join_room puis leave_room dans l'ordre d'envoi", async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    const conv = await creer(alice, { type: 'privee', participant_id: bob });
+    const sa = await connecter(alice);
+
+    // Envoyés sans attendre : le leave_room ne doit pas passer avant le join_room (qui interroge la base).
+    const [join, leave] = await Promise.all([
+      emettre(sa, 'join_room', { conversation_id: conv.id }),
+      emettre(sa, 'leave_room', { conversation_id: conv.id }),
+    ]);
+    expect([join, leave]).toEqual([{ ok: true }, { ok: true }]);
+    expect((await emettre(sa, 'typing', { conversation_id: conv.id, typing: true })).error.code).toBe('not_found');
+  });
+
+  it("n'annonce pas hors ligne un utilisateur reconnecté pendant la recherche de ses contacts", async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    await creer(alice, { type: 'privee', participant_id: bob });
+    const sa = await connecter(alice);
+    const sb = await connecter(bob);
+    expect(await attendre(sa, 'user_status', (d) => d.user_id === bob && d.online)).toBe(true);
+
+    contactsDelay = 300;
+    sb.disconnect();
+    await sleep(50);
+    await connecter(bob);
+    await sleep(600);
+    expect(recu(sa, 'user_status', (d) => d.user_id === bob && !d.online)).toBe(false);
   });
 
   it('annonce user_status aux contacts seulement, en tenant compte de plusieurs onglets', async () => {

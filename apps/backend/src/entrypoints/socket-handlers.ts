@@ -66,6 +66,9 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
   /** Prévient les contacts de `userId` qu'il passe en ligne ou hors ligne. */
   async function announce(userId: string, online: boolean): Promise<void> {
     const contacts = await getContactIds(db(), userId);
+    // L'état a pu changer pendant la requête (reconnexion juste après une déconnexion) :
+    // on n'annonce que l'état actuel, sinon un « hors ligne » périmé suivrait le « en ligne ».
+    if (presence.isOnline(userId) !== online) return;
     if (contacts.length > 0) {
       io.to(contacts.map(userRoom)).emit('user_status', { user_id: userId, online });
     }
@@ -113,20 +116,35 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
       });
     }
 
+    // join_room et leave_room sont traités dans l'ordre d'arrivée : sinon, lors d'un changement rapide
+    // de conversation, un leave_room confirmé pendant que join_room attend PostgreSQL serait suivi
+    // du join, et le socket resterait dans le salon quitté.
+    let roomOperations: Promise<unknown> = Promise.resolve();
+    function inOrder<T>(operation: () => Promise<T>): Promise<T> {
+      const run = roomOperations.then(operation, operation);
+      roomOperations = run.catch(() => undefined);
+      return run;
+    }
+
     // Les handlers sont enregistrés tout de suite : un événement envoyé juste après la connexion
     // n'est pas perdu pendant le calcul de la présence.
     on('join_room', async (payload) => {
       const conversationId = uuidField(payload, 'conversation_id');
-      if (!(await getConversationAccess(db(), userId, conversationId))) {
-        throw new ConversationError('not_found', 'Conversation introuvable');
-      }
-      await socket.join(conversationRoom(conversationId));
-      return {};
+      return inOrder(async () => {
+        if (!(await getConversationAccess(db(), userId, conversationId))) {
+          throw new ConversationError('not_found', 'Conversation introuvable');
+        }
+        await socket.join(conversationRoom(conversationId));
+        return {};
+      });
     });
 
     on('leave_room', async (payload) => {
-      await socket.leave(conversationRoom(uuidField(payload, 'conversation_id')));
-      return {};
+      const conversationId = uuidField(payload, 'conversation_id');
+      return inOrder(async () => {
+        await socket.leave(conversationRoom(conversationId));
+        return {};
+      });
     });
 
     on('send_message', async (payload) => {
@@ -138,30 +156,43 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
         throw new PayloadError('repond_a_id doit être un UUID ou null.');
       }
 
-      const { created, message } = await sendMessage(db(), userId, {
+      const { message, recipients } = await sendMessage(db(), userId, {
         conversation_id: conversationId,
         id_envoi_client: sendId,
         texte: payload.texte,
         repond_a_id: reply ?? null,
       });
 
-      // Diffusé une seule fois, à la première réception : un renvoi reçoit l'accusé sans rediffusion.
       // Chaque membre le reçoit sur toutes ses connexions, même sans avoir ouvert la conversation
       // (liste des conversations, non-lus). L'expéditeur aussi : le client dédoublonne par id.
-      if (created) {
-        const members = await getConversationMemberIds(db(), conversationId);
-        if (members.length > 0) io.to(members.map(userRoom)).emit('new_message', message);
-      }
+      // Un renvoi (même id_envoi_client) rediffuse le message : si la première diffusion n'a pas eu
+      // lieu (serveur arrêté juste après l'enregistrement), le renvoi la rattrape.
+      if (recipients.length > 0) io.to(recipients.map(userRoom)).emit('new_message', message);
       return { message };
     });
 
     on('typing', async (payload) => {
       const conversationId = uuidField(payload, 'conversation_id');
       if (typeof payload.typing !== 'boolean') throw new PayloadError('typing doit être un booléen.');
-      // Seulement dans un salon rejoint avec join_room (accès vérifié à ce moment-là).
+      // Seulement dans un salon rejoint avec join_room.
       const room = conversationRoom(conversationId);
       if (!socket.rooms.has(room)) throw new ConversationError('not_found', 'Conversation non rejointe');
-      socket.to(room).emit('typing', { conversation_id: conversationId, user_id: userId, typing: payload.typing });
+
+      // Droits relus à chaque fois : un membre retiré du groupe depuis son join_room n'émet plus
+      // et ne reçoit plus les indicateurs, et ses connexions quittent le salon.
+      const members = new Set(await getConversationMemberIds(db(), conversationId));
+      const sockets = await io.in(room).fetchSockets();
+      for (const other of sockets) {
+        if (!members.has(other.data.auth.user.id.toLowerCase())) other.leave(room);
+      }
+      if (!members.has(userId)) throw new ConversationError('not_found', 'Conversation introuvable');
+
+      const event = { conversation_id: conversationId, user_id: userId, typing: payload.typing };
+      for (const other of sockets) {
+        if (other.id !== socket.id && members.has(other.data.auth.user.id.toLowerCase())) {
+          other.emit('typing', event);
+        }
+      }
       return {};
     });
 
@@ -189,7 +220,7 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
     getContactIds(db(), userId)
       .then((contacts) => {
         // Socket déjà fermé pendant la requête : ne pas l'annoncer en ligne après coup.
-        if (!socket.connected) return;
+        if (!socket.connected || !presence.isOnline(userId)) return;
         if (firstConnection && contacts.length > 0) {
           io.to(contacts.map(userRoom)).emit('user_status', { user_id: userId, online: true });
         }
