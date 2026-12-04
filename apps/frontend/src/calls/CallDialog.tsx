@@ -3,6 +3,7 @@ import { Dialog } from '../chat/dialog.tsx'
 import type { Member } from '../chat/local-chat.ts'
 import { Avatar, Icon } from '../chat/visuals.tsx'
 import type { CallAction, CallOutcome, CallSession, CallTarget, CallType } from './call-session.ts'
+import { MicrophoneMeter } from './MicrophoneMeter.tsx'
 import { useCallMedia } from './use-call-media.ts'
 import type { InputKind } from './use-call-media.ts'
 import './call.css'
@@ -84,6 +85,7 @@ function CallMedia({ type, participant, me, session, preview, onAction }: {
 }) {
   const media = useCallMedia()
   const [devicesOpen, setDevicesOpen] = useState(false)
+  const microphoneContext = useRef<AudioContext | null>(null)
   const devicesId = useId()
   const video = type === 'video'
   const { audio, video: camera } = media.inputs
@@ -98,6 +100,30 @@ function CallMedia({ type, participant, me, session, preview, onAction }: {
   const callerHint = session.phase === 'incoming' ? 'Souhaite te joindre' :
     session.phase === 'outgoing' ? 'Sonnerie…' :
       preview ? 'Interlocuteur sélectionné' : 'Participant distant'
+
+  function closeMicrophoneContext() {
+    const context = microphoneContext.current
+    microphoneContext.current = null
+    void context?.close().catch(() => undefined)
+  }
+
+  useLayoutEffect(() => closeMicrophoneContext, [])
+  useLayoutEffect(() => {
+    if (!audio.stream && !audio.pending) closeMicrophoneContext()
+  }, [audio.stream, audio.pending])
+
+  function toggleMicrophone() {
+    if (preview && !audio.stream && !audio.pending && typeof AudioContext === 'function') {
+      try {
+        // Démarre l’analyse pendant le clic, avant la demande asynchrone d’accès au micro.
+        const context = microphoneContext.current ??= new AudioContext()
+        void context.resume().catch(() => undefined)
+      } catch {
+        // Le microphone reste utilisable si l’analyse audio échoue.
+      }
+    }
+    media.toggle('audio')
+  }
 
   return <div class="call-body">
     <div class="call-summary">
@@ -129,7 +155,7 @@ function CallMedia({ type, participant, me, session, preview, onAction }: {
       <div class="call-controls" role="group" aria-label="Contrôles de l’appel">
         <button class="button call-control" type="button" aria-label="Microphone" aria-pressed={!!audio.stream}
           title={audio.stream || audio.pending ? 'Couper le microphone' : 'Activer le microphone'}
-          disabled={!media.supported} onClick={() => media.toggle('audio')}>
+          disabled={!media.supported} onClick={toggleMicrophone}>
           <Icon name={audio.stream ? 'mic' : 'micOff'} />
           {audio.pending ? 'Connexion…' : audio.stream ? 'Micro activé' : 'Micro coupé'}
         </button>
@@ -144,6 +170,7 @@ function CallMedia({ type, participant, me, session, preview, onAction }: {
           <Icon name="settings" /> Périphériques
         </button>
       </div>
+      {preview && <MicrophoneMeter stream={audio.stream} context={microphoneContext.current} />}
       <div class="call-device-panel" id={devicesId} hidden={!devicesOpen}>
         <DeviceField kind="audio" media={media} />
         {video && <DeviceField kind="video" media={media} />}
