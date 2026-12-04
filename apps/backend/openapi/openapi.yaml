@@ -6,7 +6,7 @@ info:
   description: |
     API REST du backend Senzio (monolithe modulaire Fastify + Socket.IO).
 
-    **Statut : contrat de conception, aucune de ces routes n'est encore implémentée.**
+    **Statut : routes implémentées** (`src/entrypoints/conversations-routes.ts`, logique dans `src/modules/rooms/conversations.ts`).
     Ce fichier couvre uniquement les trois routes du ticket CHAT-01 :
     `GET /conversations`, `POST /conversations` et `GET /conversations/{id}/messages`.
     Les autres routes (membres, envoi de message, fichiers, appels…) seront ajoutées par leurs tickets.
@@ -53,7 +53,7 @@ info:
 
 servers:
   - url: /api/v1
-    description: Préfixe de l'API métier (à confirmer lors de l'enregistrement des modules)
+    description: Préfixe de l'API métier
 
 tags:
   - name: Conversations
@@ -409,7 +409,9 @@ components:
         non_lus:
           type: integer
           minimum: 0
-          description: Messages visibles postérieurs au repère de lecture de l'utilisateur courant.
+          description: |
+            Messages visibles postérieurs au repère de lecture de l'utilisateur courant,
+            sans compter ses propres messages. Sans repère de lecture : tous les messages visibles des autres.
     ConversationPage:
       type: object
       required: [items, next_cursor]
@@ -434,6 +436,7 @@ components:
         repond_a_id: { type: [string, 'null'], format: uuid }
         mentions:
           type: array
+          description: Vide pour un message retiré.
           items: { type: string, format: uuid }
         reactions:
           type: array
@@ -489,5 +492,10 @@ components:
           type: string
           enum: [en_attente, valide, refuse, retire]
         nom_original: { type: string }
-        type_mime: { type: string }
-        taille_octets: { type: integer, minimum: 0, description: Taille en octets. }
+        type_mime:
+          type: [string, 'null']
+          description: Type MIME déclaré, `null` s'il n'est pas connu (colonne facultative en base).
+        taille_octets:
+          type: [integer, 'null']
+          minimum: 0
+          description: Taille en octets, `null` si elle n'est pas connue (colonne facultative en base).

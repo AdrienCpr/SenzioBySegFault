@@ -5,6 +5,7 @@ export {
   getPool,
   isUuid,
   withTransaction,
+  type ConnectionSource,
   type Db,
   type Queryable,
 } from './db.js';

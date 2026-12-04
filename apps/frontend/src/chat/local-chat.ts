@@ -48,8 +48,8 @@ export type FileMeta = {
   usage: 'avatar' | 'piece_jointe'
   etat: 'en_attente' | 'valide' | 'refuse' | 'retire'
   nom_original: string
-  type_mime: string
-  taille_octets: number
+  type_mime: string | null
+  taille_octets: number | null
 }
 
 export type Message = {
