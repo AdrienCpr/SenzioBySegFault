@@ -234,7 +234,10 @@ describe.skipIf(!url)('schéma PostgreSQL (DB-01)', () => {
                    VALUES ($1, $2, 'video', $3, now() + interval '30 seconds', $4)`;
 
     await ok(appel, [conv, alice, null, 'manque']);
-    await refusee('appels_issue_demarrage_check', appel, [conv, alice, new Date(Date.now() + 1000), 'manque']);
+    // Heure prise dans PostgreSQL : avec l'horloge du poste, un décalage avec le conteneur ferait
+    // échouer une autre contrainte (appels_demarrage_check) et rendrait le test instable.
+    const decroche = (await ok(`SELECT now() + interval '1 second' AS t`)).rows[0].t;
+    await refusee('appels_issue_demarrage_check', appel, [conv, alice, decroche, 'manque']);
     await refusee('appels_issue_demarrage_check', appel, [conv, alice, null, 'abouti']);
   });
 
