@@ -4,11 +4,12 @@ name: senzio-app
 
 services:
   traefik:
-    image: traefik:v3.8.0
+    image: traefik:v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
     restart: unless-stopped
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=senzio-app_edge
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.websecure.address=:443
@@ -39,10 +40,19 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID}
+      AZURE_API_CLIENT_ID: ${AZURE_API_CLIENT_ID}
+      TRUST_PROXY: "true"
       DATABASE_URL: postgres://${DB_USER}@cloudsql-proxy:5432/${DB_NAME}
+      TURN_HMAC_SECRET: ${TURN_HMAC_SECRET}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     labels:
       - traefik.enable=true
-      - traefik.http.routers.backend.rule=Host(`${APP_DOMAIN}`) && (PathPrefix(`/api`) || PathPrefix(`/socket.io`))
+      - traefik.http.routers.backend.rule=Host(`${APP_DOMAIN}`) && (PathPrefix(`/api`) || PathPrefix(`/socket.io`) || Path(`/health`))
       - traefik.http.routers.backend.entrypoints=websecure
       - traefik.http.routers.backend.tls.certresolver=le
       - traefik.http.services.backend.loadbalancer.server.port=3000
@@ -50,7 +60,7 @@ services:
     networks: [edge, private]
 
   cloudsql-proxy:
-    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1
+    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1@sha256:c01857183fd88d7f4366500f8f89e79206d5dba596d1b4eada8974082c162000
     restart: unless-stopped
     command:
       - --address=0.0.0.0
@@ -68,17 +78,17 @@ services:
 
   # --- Observabilité (accès opérations uniquement, via tunnel IAP) ---
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     restart: unless-stopped
     networks: [private]
 
   loki:
-    image: grafana/loki:3.7.11
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     restart: unless-stopped
     networks: [private]
 
   grafana:
-    image: grafana/grafana:12.4.16
+    image: grafana/grafana:12.4.16@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7
     restart: unless-stopped
     ports:
       - "127.0.0.1:3001:3000" # non exposé publiquement, accès par tunnel IAP
