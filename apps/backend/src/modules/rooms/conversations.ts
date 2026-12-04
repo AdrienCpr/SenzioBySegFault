@@ -42,6 +42,7 @@ function messageJson(alias: string): string {
     'id', ${m}.id,
     'conversation_id', ${m}.conversation_id,
     'auteur_id', ${m}.auteur_id,
+    'id_envoi_client', ${m}.id_envoi_client,
     'texte', CASE WHEN ${m}.retire_le IS NULL THEN ${m}.texte END,
     'repond_a_id', ${m}.repond_a_id,
     'mentions', CASE WHEN ${m}.retire_le IS NULL THEN COALESCE(

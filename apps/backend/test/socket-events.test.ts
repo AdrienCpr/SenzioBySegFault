@@ -115,8 +115,12 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
 
     const idEnvoi = crypto.randomUUID();
     const ack = await emettre(sa, 'send_message', { conversation_id: conv.id, id_envoi_client: idEnvoi, texte: 'Salut' });
-    expect(ack).toMatchObject({ ok: true, message: { conversation_id: conv.id, auteur_id: alice, texte: 'Salut' } });
-    expect(await attendre(sb, 'new_message', (m) => m.id === ack.message.id)).toBe(true);
+    expect(ack).toMatchObject({
+      ok: true,
+      message: { conversation_id: conv.id, auteur_id: alice, id_envoi_client: idEnvoi, texte: 'Salut' },
+    });
+    // id_envoi_client est diffusé : l'expéditeur retrouve sa copie en attente même sans accusé.
+    expect(await attendre(sb, 'new_message', (m) => m.id === ack.message.id && m.id_envoi_client === idEnvoi)).toBe(true);
 
     const renvoi = await emettre(sa, 'send_message', { conversation_id: conv.id, id_envoi_client: idEnvoi, texte: 'Salut' });
     expect(renvoi.message.id).toBe(ack.message.id);

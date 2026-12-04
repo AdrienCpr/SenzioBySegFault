@@ -50,8 +50,11 @@ const reponse = await socket.timeout(5000).emitWithAck('send_message', { ... })
 | `typing` | `{ conversation_id, typing }` (booléen) | `{ ok: true }` | Seulement dans un salon rejoint avec `join_room`. Envoyer `true` au début de la saisie et `false` à l'envoi ou après quelques secondes sans frappe. |
 
 `message` a le même format que dans l'API REST (`Message` dans
-[`openapi.yaml`](../../apps/backend/openapi/openapi.yaml)) : `id`, `conversation_id`, `auteur_id`, `texte`,
-`repond_a_id`, `mentions`, `reactions`, `pieces_jointes`, `envoye_le` (UTC à la microseconde)…
+[`openapi.yaml`](../../apps/backend/openapi/openapi.yaml)) : `id`, `conversation_id`, `auteur_id`, `id_envoi_client`,
+`texte`, `repond_a_id`, `mentions`, `reactions`, `pieces_jointes`, `envoye_le` (UTC à la microseconde)…
+
+`id_envoi_client` permet à l'expéditeur de reconnaître son propre message dans `new_message` ou dans l'historique,
+même si l'accusé de réception s'est perdu : il retire alors la copie en attente qui porte le même identifiant.
 
 ## Serveur → client
 
