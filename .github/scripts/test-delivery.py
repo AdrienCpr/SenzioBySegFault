@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from urllib.parse import urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[2]
+OLD_IMAGE = "registry.example/backend@sha256:" + "a" * 64
+NEW_IMAGE = "registry.example/backend@sha256:" + "b" * 64
+OLD = "10-1"
+NEW = "11-1"
+HEAD = "1" * 40
+
+
+def fake_command(tool, args):
+    """Run the release scripts unchanged against local stand-ins for external commands."""
+    import base64
+    import shlex
+
+    root = Path(os.environ["SENZIO_DEPLOY_ROOT"])
+    fixture = root.parent
+    stack = os.environ.get("TEST_STACK", "")
+
+    def log(event):
+        with (fixture / "events").open("a") as out:
+            print(event, file=out)
+
+    if tool == "gcloud":
+        command = args[args.index("--command") + 1]
+        if command == "true":
+            return 0
+        parts = shlex.split(command)
+        stack, action, release, _previous = parts[-4:]
+        log(f"{stack} {action} {release}")
+        return subprocess.run(parts[2:], env=dict(os.environ, TEST_STACK=stack)).returncode
+
+    if tool == "curl":
+        url = urlsplit(next(arg for arg in args if arg.startswith(("http://", "https://"))))
+        origin = (url.scheme, url.hostname)
+        if origin == ("https", "api.github.com") and url.path.endswith("/git/ref/heads/main"):
+            print(json.dumps({"object": {"sha": (fixture / "main-head").read_text()}}))
+        elif origin == ("http", "metadata.google.internal") and url.path.endswith("/default/token"):
+            print('{"access_token":"fake-token"}')
+        elif origin == ("https", "secretmanager.googleapis.com"):
+            version = int(url.path.rsplit("/", 1)[-1].removesuffix(":access"))
+            value = base64.b64encode((str(version) * 64).encode()).decode()
+            print(json.dumps({"payload": {"data": value}}))
+        elif origin == ("https", "app.example.com") and url.path == "/health":
+            print('{"status":"ok"}')
+        elif origin == ("https", "app.example.com") and url.path == "/":
+            if os.environ.get("FAIL_FRONTEND"):
+                return 22
+            Path(args[args.index("-o") + 1]).write_text('<html><div id="app"></div></html>')
+            print("200")
+        else:
+            raise ValueError("URL inattendue dans le test de livraison")
+        return 0
+
+    if tool == "terraform":
+        command = args[1]
+        if command == "output" and len(args) == 3:
+            print(json.dumps({
+                "deployment": {"value": {"zone": "europe-west9-a", "domain": "app.example.com"}},
+                "cloud_sql": {"value": {"connection_name": "senzio-test:europe-west9:db",
+                                        "iam_user": "app@senzio-test.iam", "database": "senzio"}},
+                "vm_addresses": {"value": {"turn": {"public_ip": "192.0.2.20", "private_ip": "10.10.0.20"}}},
+            }))
+        elif command == "output":
+            print('["ns.example.com."]' if args[-1] == "dns_name_servers" else '{"iam_user":"app"}')
+        else:
+            log(command)
+            if command == "plan" and os.environ.get("PUSH_DURING_PLAN"):
+                (fixture / "main-head").write_text("2" * 40)
+        return 0
+
+    if tool == "docker" and "--env-file" in args:
+        env_file = Path(args[args.index("--env-file") + 1])
+        config = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+        release = env_file.parent.name
+        if "--images" in args:
+            print(config.get("BACKEND_IMAGE", OLD_IMAGE))
+        elif "config" in args and "--format" in args:
+            print(json.dumps({"services": {stack: {"image": config.get("BACKEND_IMAGE", OLD_IMAGE)}}}))
+        elif "ps" in args:
+            print("running-container")
+        elif "dist/db/migrate-cli.js" in args:
+            log(f"{stack} migration {release}")
+            return 1 if os.environ.get("FAIL_MIGRATION") else 0
+        elif "pull" in args and release != OLD and os.environ.get("FAIL_PREPARE") == stack:
+            return 1
+        elif "up" in args and "--wait" in args:
+            if os.environ.get("FAIL_RESTORE") == stack and release == OLD:
+                return 1
+            expected_hmac = ("1" if release == OLD else "2") * 64
+            assert os.environ["TURN_HMAC_SECRET"] == expected_hmac
+            running = root / stack / "running"
+            running.write_text(f"{release} {config.get('BACKEND_IMAGE', '-')}")
+        elif "stop" in args:
+            (root / stack / "running").unlink(missing_ok=True)
+        return 0
+
+    if tool == "docker" and args[0] == "ps":
+        if (root / stack / "running").exists():
+            print("running-container")
+        return 0
+    if tool == "docker" and args[0] == "image":
+        print("image-id")
+        return 0
+    if tool == "docker" and args[0] == "inspect":
+        print("true image-id")
+        return 0
+    if tool == "python":
+        username, password = sys.stdin.read().splitlines()
+        assert username.endswith(":senzio-ci-11-1") and password
+        log("TURN probe")
+        return 1 if os.environ.get("FAIL_TURN") else 0
+    if tool == "docker" and args[0] == "login":
+        assert sys.stdin.read() == "fake-token"
+    if tool in {"docker", "systemctl", "ssh-keygen", "sleep"}:
+        return 0
+    raise ValueError(f"Commande de test inconnue : {tool}")
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.root = self.folder / "deploy"
+        self.journal = self.root / "app" / "deployment-state"
+        (self.folder / "main-head").write_text(HEAD)
+        self.events = self.folder / "events"
+        self.events.touch()
+        self.env = dict(os.environ, SENZIO_DEPLOY_ROOT=str(self.root), GITHUB_SHA=HEAD,
+                        GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="1", GITHUB_REPOSITORY="example/senzio",
+                        GITHUB_API_URL="https://api.github.com", GITHUB_TOKEN="fake",
+                        GITHUB_STEP_SUMMARY=str(self.folder / "summary"), RUNNER_TEMP=tmp.name,
+                        TF_STATE_BUCKET="state-test", GCP_PROJECT="senzio-test", GCP_REGISTRY="registry.example",
+                        ACME_EMAIL="ci@example.com", TURN_SECRET_VERSION="2", FRONTEND_IMAGE=NEW_IMAGE,
+                        BACKEND_IMAGE=NEW_IMAGE, WORKER_QOS_IMAGE=NEW_IMAGE,
+                        ENTRA_TENANT_ID="common", ENTRA_API_CLIENT_ID="fake")
+        bin_path = self.folder / "bin"
+        bin_path.mkdir()
+        self.env["PATH"] = f"{bin_path}:{self.env['PATH']}"
+        stub = bin_path / "stub"
+        stub.write_text(
+            f"#!{sys.executable}\n"
+            "import runpy, sys\n"
+            f"sys.exit(runpy.run_path({str(Path(__file__).resolve())!r})['fake_command']"
+            "(sys.argv[0].rsplit('/', 1)[-1], sys.argv[1:]))\n"
+        )
+        stub.chmod(0o700)
+        for command in ("curl", "docker", "gcloud", "python", "sleep", "ssh-keygen", "systemctl", "terraform"):
+            (bin_path / command).symlink_to(stub)
+
+    def seed_previous(self):
+        for stack in ("app", "turn"):
+            location = self.root / stack / "releases" / OLD
+            location.mkdir(parents=True)
+            (location / "docker-compose.yml").write_text("services: {}\n")
+            (location / "compose.env").write_text(
+                "GCP_PROJECT=senzio-test\nGCP_REGISTRY=registry.example\nTURN_SECRET_VERSION=1\n"
+                + (f"BACKEND_IMAGE={OLD_IMAGE}\n" if stack == "app" else "")
+            )
+            (self.root / stack / "running").write_text(f"{OLD} {OLD_IMAGE if stack == 'app' else '-'}")
+        self.journal.write_text(f"{OLD} none\n")
+
+    def script(self, name, **options):
+        return subprocess.run(
+            ["bash", f".github/scripts/{name}.sh"], cwd=ROOT, env=dict(self.env, **options),
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def assert_previous_restored(self):
+        self.assertEqual(self.journal.read_text(), f"{OLD} none\n")
+        self.assertEqual((self.root / "app" / "running").read_text(), f"{OLD} {OLD_IMAGE}")
+        self.assertEqual((self.root / "turn" / "running").read_text(), f"{OLD} -")
+
+    def test_failed_migration_after_turn_switch_restores_both(self):
+        self.seed_previous()
+        result = self.script("deploy-iap", FAIL_MIGRATION="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Bascule de APP en échec", result.stderr)
+        events = self.events.read_text().splitlines()
+        expected = [f"turn preflight {OLD}", f"turn prepare {NEW}", f"app preflight {OLD}", f"app prepare {NEW}",
+                    f"turn activate {NEW}", f"app activate {NEW}", f"app migration {NEW}",
+                    f"turn restore {OLD}", f"app restore {OLD}", f"app clear {NEW}"]
+        self.assertEqual([event for event in events if event in expected], expected)
+        self.assert_previous_restored()
+
+    def test_failing_smoke_checks_do_not_validate_candidate(self):
+        self.seed_previous()
+        for option, message in (("FAIL_FRONTEND", "Frontend inaccessible"),
+                                ("FAIL_TURN", "Allocation UDP TURN en échec")):
+            with self.subTest(option=option):
+                result = self.script("deploy-iap", **{option: "1"})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assert_previous_restored()
+
+    def test_successful_first_deploy_commits_state(self):
+        result = self.script("deploy-iap")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.journal.read_text(), f"{NEW} none\n")
+        self.assertEqual((self.root / "turn" / "running").read_text(), f"{NEW} -")
+        self.assertEqual((self.root / "app" / "running").read_text(), f"{NEW} {NEW_IMAGE}")
+
+    def test_failed_first_deploy_stops_both_stacks(self):
+        result = self.script("deploy-iap", FAIL_MIGRATION="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.journal.read_text(), "none none\n")
+        self.assertFalse((self.root / "turn" / "running").exists())
+        self.assertFalse((self.root / "app" / "running").exists())
+
+    def test_prepare_failure_never_switches_a_stack(self):
+        self.seed_previous()
+        result = self.script("deploy-iap", FAIL_PREPARE="app")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Préparation de APP en échec avant la bascule", result.stderr)
+        self.assertNotIn("activate", self.events.read_text())
+        self.assert_previous_restored()
+
+    def test_incomplete_rollback_keeps_journal_for_next_run(self):
+        self.seed_previous()
+        result = self.script("deploy-iap", FAIL_MIGRATION="1", FAIL_RESTORE="app")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.journal.read_text(), f"{OLD} {NEW}\n")
+        result = self.script("deploy-iap", GITHUB_RUN_ATTEMPT="2", FAIL_MIGRATION="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"Reprise APP et TURN terminée (dernière version validée {OLD})", result.stdout)
+        self.assert_previous_restored()
+
+    def test_old_run_is_rejected_before_terraform(self):
+        result = self.script("terraform-apply", GITHUB_SHA="0" * 40)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("mais main est à", result.stderr)
+        self.assertEqual(self.events.read_text(), "")
+
+    def test_main_advancing_during_plan_prevents_apply(self):
+        result = self.script("terraform-apply", PUSH_DURING_PLAN="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.events.read_text().splitlines(), ["init", "plan"])
+
+    def test_current_run_applies_terraform(self):
+        result = self.script("terraform-apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.events.read_text().splitlines(), ["init", "plan", "apply"])
+
+
+if __name__ == "__main__":
+    unittest.main()

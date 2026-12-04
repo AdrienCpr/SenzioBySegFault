@@ -1,0 +1,171 @@
+name: Livraison GCP
+
+on:
+  workflow_call:
+    inputs:
+      provision_only:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+  GCP_REGISTRY: europe-west9-docker.pkg.dev
+  GCP_REPOSITORY: senzio
+
+jobs:
+  publish:
+    name: Construire, scanner et signer les images
+    if: '!inputs.provision_only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      frontend: ${{ steps.publish.outputs.frontend }}
+      backend: ${{ steps.publish.outputs.backend }}
+      worker: ${{ steps.publish.outputs.worker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installer Trivy
+        run: bash .github/scripts/install-trivy.sh
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Construire et scanner les images de production
+        shell: bash
+        env:
+          VITE_AZURE_CLIENT_ID: ${{ vars.ENTRA_FRONTEND_CLIENT_ID }}
+          VITE_AZURE_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+          VITE_SENZIO_API_CLIENT_ID: ${{ vars.ENTRA_API_CLIENT_ID }}
+        run: |
+          : "${GCP_PROJECT:?Configurer GCP_PROJECT_ID}"
+          : "${VITE_AZURE_CLIENT_ID:?Configurer ENTRA_FRONTEND_CLIENT_ID}"
+          : "${VITE_AZURE_TENANT_ID:?Configurer ENTRA_TENANT_ID}"
+          : "${VITE_SENZIO_API_CLIENT_ID:?Configurer ENTRA_API_CLIENT_ID}"
+          docker build --pull --platform linux/amd64 --tag senzio-frontend:ci \
+            --build-arg VITE_AZURE_CLIENT_ID --build-arg VITE_AZURE_TENANT_ID \
+            --build-arg VITE_SENZIO_API_CLIENT_ID apps/frontend
+          docker build --pull --platform linux/amd64 --tag senzio-backend:ci apps/backend
+          docker build --pull --platform linux/amd64 --tag senzio-worker-qos:ci services/worker-qos
+          for service in frontend backend worker-qos; do
+            trivy image --image-src docker --scanners vuln --severity CRITICAL --exit-code 1 "senzio-$service:ci"
+          done
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PUBLISH_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Publier et signer par digest
+        id: publish
+        shell: bash
+        run: |
+          gcloud auth configure-docker "$GCP_REGISTRY" --quiet
+          for service in frontend backend worker-qos; do
+            image="$GCP_REGISTRY/$GCP_PROJECT/$GCP_REPOSITORY/$service"
+            tag="$image:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag "senzio-$service:ci" "$tag"
+            docker push "$tag" | tee "$RUNNER_TEMP/push.log"
+            digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}) size:.*/\1/p' "$RUNNER_TEMP/push.log")
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            cosign sign --yes "$image@$digest"
+            output="$service"
+            if [[ "$service" == worker-qos ]]; then
+              output=worker
+            fi
+            printf '%s=%s@%s\n' "$output" "$image" "$digest" >> "$GITHUB_OUTPUT"
+            printf -- '- `%s@%s`\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  production:
+    name: Appliquer Terraform et déployer
+    needs: publish
+    if: >-
+      !cancelled() &&
+      (needs.publish.result == 'success' || (inputs.provision_only && needs.publish.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_VAR_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_operator_members: ${{ vars.GCP_OPERATOR_MEMBERS }}
+      TF_VAR_delivery_service_account: ${{ vars.GCP_DELIVERY_SERVICE_ACCOUNT }}
+      TF_STATE_BUCKET: ${{ vars.GCP_TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Vérifier la configuration de production
+        shell: bash
+        run: |
+          : "${TF_VAR_project_id:?Configurer GCP_PROJECT_ID}"
+          : "${TF_VAR_operator_members:?Configurer GCP_OPERATOR_MEMBERS}"
+          : "${TF_VAR_delivery_service_account:?Configurer GCP_DELIVERY_SERVICE_ACCOUNT dans production}"
+          : "${TF_STATE_BUCKET:?Configurer GCP_TF_STATE_BUCKET}"
+          if [[ ! -f infra/terraform/compute.tf ]]; then
+            echo "::error::Fusionner INFRA-02 sur main avant d'activer le déploiement."
+            exit 1
+          fi
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DELIVERY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      - name: Installer cosign
+        if: '!inputs.provision_only'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Vérifier la provenance des images et les paramètres applicatifs
+        if: '!inputs.provision_only'
+        shell: bash
+        env:
+          FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend }}
+          BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+          WORKER_QOS_IMAGE: ${{ needs.publish.outputs.worker }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          TURN_SECRET_VERSION: ${{ vars.TURN_SECRET_VERSION }}
+        run: |
+          : "${ACME_EMAIL:?Configurer ACME_EMAIL dans production}"
+          [[ "$TURN_SECRET_VERSION" =~ ^[1-9][0-9]*$ ]] || {
+            echo "::error::Configurer le numéro de version TURN_SECRET_VERSION dans production."
+            exit 1
+          }
+          gcloud auth configure-docker "$GCP_REGISTRY" --quiet
+          signer="https://github.com/$GITHUB_REPOSITORY/.github/workflows/delivery.yml@refs/heads/main"
+          for image in "$FRONTEND_IMAGE" "$BACKEND_IMAGE" "$WORKER_QOS_IMAGE"; do
+            [[ "$image" == "$GCP_REGISTRY/$GCP_PROJECT/$GCP_REPOSITORY/"* ]]
+            [[ "${image##*@}" =~ ^sha256:[a-f0-9]{64}$ ]]
+            cosign verify --certificate-identity "$signer" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" > /dev/null
+          done
+      - uses: actions/setup-python@v7
+        if: '!inputs.provision_only'
+        with:
+          python-version: '3.12'
+      - name: Installer le client de test TURN
+        if: '!inputs.provision_only'
+        run: python -m pip install aioice==0.10.2
+      - name: Planifier puis appliquer Terraform sur le dernier commit de main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/terraform-apply.sh
+      - name: Déployer les stacks par IAP
+        if: '!inputs.provision_only'
+        env:
+          FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend }}
+          BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+          WORKER_QOS_IMAGE: ${{ needs.publish.outputs.worker }}
+          ENTRA_TENANT_ID: ${{ vars.ENTRA_TENANT_ID }}
+          ENTRA_API_CLIENT_ID: ${{ vars.ENTRA_API_CLIENT_ID }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          TURN_SECRET_VERSION: ${{ vars.TURN_SECRET_VERSION }}
+        run: bash .github/scripts/deploy-iap.sh

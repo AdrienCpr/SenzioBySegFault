@@ -5,10 +5,16 @@ on:
     branches: [main, dev]
   push:
     branches: [main, dev]
+  workflow_dispatch:
+    inputs:
+      provision_only:
+        description: Appliquer Terraform sans déployer les conteneurs
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -27,8 +33,8 @@ jobs:
       setup: ${{ steps.filter.outputs.setup }}
       infra: ${{ steps.filter.outputs.infra }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -52,29 +58,35 @@ jobs:
               - 'infra/**'
               - 'docker-compose.yml'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/delivery.yml'
+              - '.github/scripts/deploy-*.sh'
+              - '.github/scripts/terraform-apply.sh'
+              - '.github/scripts/probe-turn.py'
+              - '.github/scripts/test-delivery.py'
 
   frontend:
     name: Frontend (build)
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run build
 
   backend:
     name: Backend (typecheck + tests)
     needs: changes
-    if: needs.changes.outputs.backend == 'true'
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -96,10 +108,10 @@ jobs:
       run:
         working-directory: apps/backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: apps/backend/package-lock.json
       - run: npm ci
@@ -109,14 +121,14 @@ jobs:
   worker:
     name: Worker QoS (lint + tests)
     needs: changes
-    if: needs.changes.outputs.worker == 'true'
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: services/worker-qos
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -135,37 +147,42 @@ jobs:
         os: [ubuntu-latest, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: apps/*/package-lock.json
-      - name: Repérer Node.js 24
+      - name: Repérer Node.js 26
         shell: bash
-        run: echo "SENZIO_TEST_NODE24=$(node -p process.execPath)" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v4
+        run: echo "SENZIO_TEST_NODE26=$(node -p process.execPath)" >> "$GITHUB_ENV"
+      # Le test démarre avec la version précédente pour vérifier la migration.
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
       - run: python .github/scripts/test-local-setup.py
 
   infra:
     name: Infra (Terraform + Compose)
     needs: changes
-    if: needs.changes.outputs.infra == 'true'
+    if: github.ref == 'refs/heads/main' || needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7
+      - name: Tester les scénarios du pipeline de livraison
+        run: python3 .github/scripts/test-delivery.py -v
+      - uses: hashicorp/setup-terraform@v4
       - name: terraform fmt
         run: terraform -chdir=infra/terraform fmt -check -recursive
       - name: terraform validate
         run: |
           terraform -chdir=infra/terraform init -backend=false -input=false
           terraform -chdir=infra/terraform validate
+          terraform -chdir=infra/terraform/bootstrap init -backend=false -input=false
+          terraform -chdir=infra/terraform/bootstrap validate
       - name: docker compose config
         run: |
           docker compose -f docker-compose.yml --profile app config -q
@@ -193,12 +210,32 @@ jobs:
     name: Trivy
     uses: ./.github/workflows/trivy.yml
 
+  clamav:
+    name: ClamAV
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scanner les fichiers versionnés avec ClamAV
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/clamav-source"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/clamav-source"
+          docker run --rm --pull always --entrypoint /bin/sh \
+            --mount "type=bind,source=$RUNNER_TEMP/clamav-source,target=/source,readonly" \
+            clamav/clamav:stable -ec '
+              freshclam --stdout
+              clamscan --recursive --infected --fail-if-cvd-older-than=7 /source
+            '
+
   # Job unique à rendre obligatoire dans les règles de branche :
   # il échoue si un job a échoué ou a été annulé, et passe si les jobs ont réussi ou ont été ignorés.
   ci-ok:
     name: CI OK
     if: always()
-    needs: [changes, frontend, backend, worker, setup, infra, codeql, trivy]
+    needs: [changes, frontend, backend, worker, setup, infra, codeql, trivy, clamav]
     runs-on: ubuntu-latest
     steps:
       - name: Vérifier le résultat des jobs
@@ -207,3 +244,17 @@ jobs:
           echo "Au moins un job a échoué ou a été annulé."
           exit 1
       - run: echo "Tous les jobs nécessaires sont passés."
+
+  delivery:
+    name: Livraison GCP
+    needs: ci-ok
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && vars.GCP_DELIVERY_ENABLED == 'true'))
+    uses: ./.github/workflows/delivery.yml
+    with:
+      provision_only: ${{ inputs.provision_only == true }}
+    permissions:
+      contents: read
+      id-token: write

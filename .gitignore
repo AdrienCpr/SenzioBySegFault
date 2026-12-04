@@ -19,6 +19,8 @@ venv/
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfplan
+*.tfplan.*
 !terraform.tfvars.example
 
 # IDE & OS

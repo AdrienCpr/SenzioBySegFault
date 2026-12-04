@@ -1,0 +1,54 @@
+# Livraison de Senzio sur GCP
+
+Les PR vers `dev` et `main` exécutent la CI, dont Vitest, CodeQL, ClamAV et Trivy. Après fusion sur `main`, la CI valide aussi les applications et les configurations même si elles n'ont pas changé. Quand `GCP_DELIVERY_ENABLED` vaut `true`, le workflow construit les trois images de production et scanne ces images avec Trivy. Il les publie dans Artifact Registry, puis signe leurs digests avec cosign via l’identité GitHub Actions.
+
+Le job `production` attend une approbation. Après l’accord, il vérifie les signatures et refuse les relances d’un commit qui n’est plus en tête de `main`. Il vérifie de nouveau le commit juste avant `terraform apply`, puis déploie les stacks Compose via IAP et OS Login.
+
+Les deux VM vérifient leurs images et l’accès à leur version du secret avant la bascule. APP vérifie aussi la connexion PostgreSQL via un proxy de test. Au déploiement, APP exécute les migrations avant de démarrer le backend. Le workflow compare ensuite les images actives aux digests attendus, vérifie la page d’accueil et `/health` en HTTPS, et demande une allocation UDP à TURN depuis le runner avec un identifiant temporaire dérivé sur APP. L’allocation doit renvoyer l’IP publique et un port dans la plage de relais prévue.
+
+Le worker QoS est publié et signé. Le profil Compose `qos` reste optionnel tant que le worker se termine après son message de démarrage.
+
+## Reprise après un échec
+
+Chaque VM conserve sous `/opt/senzio` les fichiers Compose par version, avec les digests et le numéro du secret. Le journal sur APP enregistre une version comme validée après les sondes. En cas d’échec après la bascule, le workflow restaure cette version sur APP et TURN. Au premier lancement, il arrête les conteneurs partiellement déployés et conserve les volumes. Si la reprise est interrompue, le prochain lancement reprend le journal avant de préparer une nouvelle bascule.
+
+Pour une rotation TURN, garder la version du secret en cours activée jusqu’à la validation du nouveau déploiement. La reprise redémarre les stacks avec leurs images et leur ancienne version du secret. Les migrations SQL déjà validées restent en base et doivent être compatibles avec la version de repli.
+
+## Préparer le projet et GitHub
+
+1. Utiliser un projet GCP dédié à Senzio avec facturation active. Avec un compte administrateur authentifié par `gcloud auth login`, exécuter `bash infra/bootstrap-delivery.sh ID_DU_PROJET`. Le script crée le dépôt Artifact Registry et configure les identités fédérées, sans clé de compte de service. Il affiche les valeurs à reporter dans GitHub.
+2. Créer le bucket GCS d’état depuis `infra/terraform/bootstrap` en suivant le [guide Terraform](README.md). Conserver le nom du bucket et ranger l’état local du bootstrap dans un emplacement privé. Si un état existe déjà, le migrer avant le premier apply automatisé.
+3. Dans **Settings → Environments**, créer `production`, limiter les déploiements à `main`, ajouter un approbateur dans **Required reviewers**, activer **Prevent self-review** et désactiver le contournement par les administrateurs. Enregistrer les variables ci-dessous aux emplacements indiqués.
+
+| Emplacement | Variable | Valeur |
+|---|---|---|
+| Dépôt | `GCP_PROJECT_ID`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_PUBLISH_SERVICE_ACCOUNT` | Valeurs affichées par le bootstrap |
+| Dépôt | `GCP_TF_STATE_BUCKET` | Nom du bucket d’état |
+| Dépôt | `GCP_OPERATOR_MEMBERS` | Tableau JSON des opérateurs, par exemple `["user:prenom@example.com"]` |
+| Dépôt | `ENTRA_FRONTEND_CLIENT_ID`, `ENTRA_API_CLIENT_ID`, `ENTRA_TENANT_ID` | Identifiants Entra des inscriptions SPA et API et de l’annuaire |
+| Environnement `production` | `GCP_DELIVERY_SERVICE_ACCOUNT` | Valeur affichée par le bootstrap |
+| Environnement `production` | `ACME_EMAIL` | Adresse de contact pour les certificats |
+| Environnement `production` | `TURN_SECRET_VERSION` | Numéro de version Secret Manager à déployer |
+
+Configurer l’URI de redirection HTTPS du domaine APP dans l’inscription SPA Entra. Les variables Entra ci-dessus sont des identifiants publics. La valeur HMAC reste dans Secret Manager et chaque VM la lit avec son propre compte de service.
+
+[Approbation d’un déploiement GitHub](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) · [Fédération d’identité GCP](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines)
+
+## Premier déploiement
+
+1. Fusionner INFRA-05, puis INFRA-02, et promouvoir les changements de `dev` vers `main`.
+2. Dans **Actions → CI → Run workflow**, sélectionner `main`, cocher **Appliquer Terraform sans déployer les conteneurs**, lancer le workflow et faire approuver `production`. Le résumé affiche les serveurs DNS et l’identité PostgreSQL APP.
+3. Demander la délégation du domaine vers les serveurs Cloud DNS et vérifier les enregistrements A du domaine APP et de `turn.<domaine>`. Suivre ensuite la procédure [Initialiser les droits de migration](README.md#initialiser-les-droits-de-migration) avec l’identité PostgreSQL APP affichée dans le résumé du premier lancement.
+
+4. Ajouter la première version du secret TURN et remplir `TURN_SECRET_VERSION` avec le numéro retourné.
+
+   ```bash
+   openssl rand -hex 32 | tr -d '\n' |
+     gcloud secrets versions add senzio-turn-hmac --data-file=- --project=ID_DU_PROJET
+   ```
+
+5. Relancer **Actions → CI → Run workflow** sur `main`, cette fois avec l’option de provisionnement seul décochée. Vérifier que le job `production` attend l’approbation, puis l’approuver. Comparer les digests APP affichés dans les journaux de production à ceux du résumé de publication. Les sondes HTTPS et l’allocation TURN doivent réussir.
+
+Après ce premier succès, définir la variable de dépôt `GCP_DELIVERY_ENABLED=true`. Les pushes suivants sur `main` utilisent le même parcours avec approbation. Une relance complète refait la CI et publie avec des tags propres à la tentative.
+
+[Délégation Cloud DNS](https://docs.cloud.google.com/dns/docs/dns-overview#delegated_subzone) · [Privilèges PostgreSQL pour les identités IAM](https://docs.cloud.google.com/sql/docs/postgres/add-manage-iam-users)

@@ -73,6 +73,27 @@ elles empêchent d'adhérer à une conversation privée ou de lancer un appel da
 | Avatar téléversé par le propriétaire du profil | clé étrangère `(avatar_fichier_id, id)` → `fichiers (id, televerse_par_id)` |
 | Issue posée à la clôture ; appel manqué sans heure de début ; fin après le décroché | `CHECK appels_cloture_check`, `appels_issue_demarrage_check`, `appels_fin_apres_demarrage_check` |
 
+## Contrôle d'accès (AUTH-03)
+
+Le module `rooms` expose les vérifications d'accès (`apps/backend/src/modules/rooms/access.ts`) :
+
+| Fonction | Rôle |
+| --- | --- |
+| `getConversationAccess(db, userId, conversationId)` | Droits sur la conversation, ou `null` : paire privée, ou adhésion ouverte dans un groupe, compte `actif`. Renvoie le type, le rôle dans le groupe et `archived`. |
+| `canRead`, `canPost`, `canManageGroup`, `isGroupOwner` | Décisions à partir de ces droits : lire, publier (pas dans une conversation archivée), gérer le groupe (propriétaire ou admin), transférer la propriété. |
+| `getVisibleMessage(db, userId, messageId)` | Le message s'il est visible (conversation accessible et, en groupe, envoyé depuis la dernière entrée), sinon `null`. Pour valider un curseur, une réponse ou un repère de lecture. |
+| `visibleMessageCondition('$1', 'm')` | Condition SQL à mettre dans le `WHERE` d'une requête sur `messages m` : le message est visible par l'utilisateur `$1`. Sert à paginer l'historique (CHAT-01). |
+
+`null` veut dire « refusé » sans préciser pourquoi : l'API répond `404`, pour ne pas révéler
+l'existence d'une conversation ou d'un message. Un administrateur de la plateforme n'a aucun accès
+particulier.
+
+Pour filtrer l'historique, utiliser `visibleMessageCondition()` : la comparaison `envoye_le >= entree_le`
+reste dans PostgreSQL, à la microseconde. Une date ramenée en JavaScript (`Date`) est tronquée à la
+milliseconde et laisserait passer un message envoyé juste avant l'entrée du membre.
+
+La connexion à la base est dans `apps/backend/src/shared/db.ts` (`getPool()`, `withTransaction()`).
+
 ## Règles laissées à l'API
 
 Ces règles dépendent de plusieurs lignes ou de l'état du moment. Le module concerné les vérifie
