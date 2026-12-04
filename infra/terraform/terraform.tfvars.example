@@ -1,1 +1,13 @@
 project_id = "senzio-xxxxxx"
+
+# Compte Google utilisé pour gcloud compute ssh, ou groupe Google de l'équipe.
+operator_members = ["user:ops@example.com"]
+
+# Le workflow fournit automatiquement cette valeur au déploiement.
+# delivery_service_account = "senzio-delivery@senzio-xxxxxx.iam.gserviceaccount.com"
+
+# À changer si le projet utilise un autre domaine que celui de l'architecture.
+# dns_domain = "segfault.isen.fedyna.fr"
+
+# Déclarer ici les identifiants des secrets APP supplémentaires, sans leur valeur.
+# app_secret_ids = ["senzio-app-exemple"]

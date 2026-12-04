@@ -8,10 +8,8 @@ terraform {
     }
   }
 
-  # L'état est stocké dans un bucket GCS privé, distinct du bucket des fichiers.
-  # Décommenter une fois le bucket créé (voir README).
-  # backend "gcs" {
-  #   bucket = "senzio-tfstate"
-  #   prefix = "env/prod"
-  # }
+  # Le bucket est créé par bootstrap/ et son nom est fourni à terraform init.
+  backend "gcs" {
+    prefix = "env/prod"
+  }
 }
