@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,22 +40,25 @@ def fake_command(tool, args):
         return subprocess.run(parts[2:], env=dict(os.environ, TEST_STACK=stack)).returncode
 
     if tool == "curl":
-        url = next(arg for arg in args if arg.startswith(("http://", "https://")))
-        if url.endswith("/git/ref/heads/main"):
+        url = urlsplit(next(arg for arg in args if arg.startswith(("http://", "https://"))))
+        origin = (url.scheme, url.hostname)
+        if origin == ("https", "api.github.com") and url.path.endswith("/git/ref/heads/main"):
             print(json.dumps({"object": {"sha": (fixture / "main-head").read_text()}}))
-        elif url.endswith("/default/token"):
+        elif origin == ("http", "metadata.google.internal") and url.path.endswith("/default/token"):
             print('{"access_token":"fake-token"}')
-        elif "secretmanager.googleapis.com" in url:
-            version = int(url.split("/")[-1].split(":")[0])
+        elif origin == ("https", "secretmanager.googleapis.com"):
+            version = int(url.path.rsplit("/", 1)[-1].removesuffix(":access"))
             value = base64.b64encode((str(version) * 64).encode()).decode()
             print(json.dumps({"payload": {"data": value}}))
-        elif url.endswith("/health"):
+        elif origin == ("https", "app.example.com") and url.path == "/health":
             print('{"status":"ok"}')
-        else:
+        elif origin == ("https", "app.example.com") and url.path == "/":
             if os.environ.get("FAIL_FRONTEND"):
                 return 22
             Path(args[args.index("-o") + 1]).write_text('<html><div id="app"></div></html>')
             print("200")
+        else:
+            raise ValueError("URL inattendue dans le test de livraison")
         return 0
 
     if tool == "terraform":
@@ -77,7 +81,7 @@ def fake_command(tool, args):
     if tool == "docker" and "--env-file" in args:
         env_file = Path(args[args.index("--env-file") + 1])
         config = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
-        version = config["TURN_SECRET_VERSION"]
+        release = env_file.parent.name
         if "--images" in args:
             print(config.get("BACKEND_IMAGE", OLD_IMAGE))
         elif "config" in args and "--format" in args:
@@ -85,16 +89,17 @@ def fake_command(tool, args):
         elif "ps" in args:
             print("running-container")
         elif "dist/db/migrate-cli.js" in args:
-            log(f"{stack} migration {version}")
+            log(f"{stack} migration {release}")
             return 1 if os.environ.get("FAIL_MIGRATION") else 0
-        elif "pull" in args and version == "2" and os.environ.get("FAIL_PREPARE") == stack:
+        elif "pull" in args and release != OLD and os.environ.get("FAIL_PREPARE") == stack:
             return 1
         elif "up" in args and "--wait" in args:
-            if os.environ.get("FAIL_RESTORE") == stack and version == "1":
+            if os.environ.get("FAIL_RESTORE") == stack and release == OLD:
                 return 1
-            assert os.environ["TURN_HMAC_SECRET"] == version * 64
+            expected_hmac = ("1" if release == OLD else "2") * 64
+            assert os.environ["TURN_HMAC_SECRET"] == expected_hmac
             running = root / stack / "running"
-            running.write_text(f"{version} {config.get('BACKEND_IMAGE', '-')}")
+            running.write_text(f"{release} {config.get('BACKEND_IMAGE', '-')}")
         elif "stop" in args:
             (root / stack / "running").unlink(missing_ok=True)
         return 0
@@ -162,7 +167,7 @@ class DeliveryTests(unittest.TestCase):
                 "GCP_PROJECT=senzio-test\nGCP_REGISTRY=registry.example\nTURN_SECRET_VERSION=1\n"
                 + (f"BACKEND_IMAGE={OLD_IMAGE}\n" if stack == "app" else "")
             )
-            (self.root / stack / "running").write_text(f"1 {OLD_IMAGE if stack == 'app' else '-'}")
+            (self.root / stack / "running").write_text(f"{OLD} {OLD_IMAGE if stack == 'app' else '-'}")
         self.journal.write_text(f"{OLD} none\n")
 
     def script(self, name, **options):
@@ -173,8 +178,8 @@ class DeliveryTests(unittest.TestCase):
 
     def assert_previous_restored(self):
         self.assertEqual(self.journal.read_text(), f"{OLD} none\n")
-        self.assertEqual((self.root / "app" / "running").read_text(), f"1 {OLD_IMAGE}")
-        self.assertEqual((self.root / "turn" / "running").read_text(), "1 -")
+        self.assertEqual((self.root / "app" / "running").read_text(), f"{OLD} {OLD_IMAGE}")
+        self.assertEqual((self.root / "turn" / "running").read_text(), f"{OLD} -")
 
     def test_failed_migration_after_turn_switch_restores_both(self):
         self.seed_previous()
@@ -183,7 +188,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn("Bascule de APP en échec", result.stderr)
         events = self.events.read_text().splitlines()
         expected = [f"turn preflight {OLD}", f"turn prepare {NEW}", f"app preflight {OLD}", f"app prepare {NEW}",
-                    f"turn activate {NEW}", f"app activate {NEW}", "app migration 2",
+                    f"turn activate {NEW}", f"app activate {NEW}", f"app migration {NEW}",
                     f"turn restore {OLD}", f"app restore {OLD}", f"app clear {NEW}"]
         self.assertEqual([event for event in events if event in expected], expected)
         self.assert_previous_restored()
@@ -202,8 +207,8 @@ class DeliveryTests(unittest.TestCase):
         result = self.script("deploy-iap")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.journal.read_text(), f"{NEW} none\n")
-        self.assertEqual((self.root / "turn" / "running").read_text(), "2 -")
-        self.assertEqual((self.root / "app" / "running").read_text(), f"2 {NEW_IMAGE}")
+        self.assertEqual((self.root / "turn" / "running").read_text(), f"{NEW} -")
+        self.assertEqual((self.root / "app" / "running").read_text(), f"{NEW} {NEW_IMAGE}")
 
     def test_failed_first_deploy_stops_both_stacks(self):
         result = self.script("deploy-iap", FAIL_MIGRATION="1")
