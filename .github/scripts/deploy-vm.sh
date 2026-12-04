@@ -50,9 +50,6 @@ fi
 unset token
 
 compose=(docker compose --env-file "$env_file" -f "$bundle/docker-compose.yml")
-if [[ "$stack" == app ]]; then
-  compose+=(--profile qos)
-fi
 "${compose[@]}" config -q
 "${compose[@]}" pull
 

@@ -4,6 +4,8 @@ Les PR vers `dev` et `main` exécutent la CI, dont Vitest, CodeQL, ClamAV et Tri
 
 Le job `production` attend une approbation. Après l’accord, il vérifie les signatures, applique le plan Terraform avec l’état GCS, puis déploie les stacks Compose via IAP et OS Login. APP exécute les migrations PostgreSQL avant de démarrer le backend. Le workflow vérifie enfin `/health` en HTTPS. Les images Senzio et les images tierces des VM sont référencées par digest.
 
+Le worker QoS est publié et signé. Le profil Compose `qos` reste optionnel tant que le worker se termine après son message de démarrage.
+
 ## Préparer le projet et GitHub
 
 1. Utiliser un projet GCP dédié à Senzio avec facturation active. Avec un compte administrateur authentifié par `gcloud auth login`, exécuter `bash infra/bootstrap-delivery.sh ID_DU_PROJET`. Le script crée le dépôt Artifact Registry et configure les identités fédérées, sans clé de compte de service. Il affiche les valeurs à reporter dans GitHub.
