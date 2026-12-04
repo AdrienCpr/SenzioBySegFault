@@ -1,0 +1,221 @@
+.thread-call-actions {
+  display: flex;
+  flex: none;
+  gap: 5px;
+}
+
+.thread-call-actions .icon-button {
+  color: var(--accent);
+}
+
+.chat-dialog.call-dialog {
+  width: min(760px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+}
+
+.call-dialog .dialog-head {
+  padding-inline: clamp(14px, 3vw, 22px);
+}
+
+.call-body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(12px, 3vw, 22px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.call-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.call-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 100px;
+  color: var(--text);
+  background: var(--accent-wash);
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.call-status > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.call-status[data-phase='active'] > span {
+  background: var(--green);
+}
+
+.call-duration, .call-local-notice {
+  color: var(--muted);
+  font-size: .82rem;
+}
+
+.call-duration {
+  font-variant-numeric: tabular-nums;
+}
+
+.call-local-notice {
+  margin-inline-start: auto;
+}
+
+.call-stage {
+  display: grid;
+  gap: 10px;
+}
+
+.call-stage[data-split='true'] {
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+}
+
+.call-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: clamp(180px, 33dvh, 300px);
+  padding: 16px 10px 49px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 34%, var(--accent-wash), transparent 78%), var(--panel);
+}
+
+.call-self-tile {
+  background: var(--panel);
+}
+
+.call-tile-content {
+  display: grid;
+  justify-items: center;
+  gap: 13px;
+  text-align: center;
+  color: var(--muted);
+  font-size: .84rem;
+}
+
+.call-tile-content .avatar, .call-ended .avatar {
+  width: clamp(44px, 8vw, 72px);
+  height: clamp(44px, 8vw, 72px);
+  border: 2px solid var(--accent);
+  border-radius: 25%;
+  box-shadow: 0 0 0 7px var(--accent-wash);
+}
+
+@keyframes call-pulse {
+  50% { box-shadow: 0 0 0 14px var(--accent-wash); }
+}
+
+.call-tile[data-ringing='true'] .avatar {
+  animation: call-pulse 1.9s ease-in-out infinite;
+}
+
+.call-tile video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #0b0813;
+}
+
+.call-self-tile video {
+  transform: scaleX(-1);
+}
+
+.call-tile-label {
+  position: absolute;
+  inset-inline-start: 10px;
+  inset-block-end: 10px;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: #151125e8;
+  color: #fff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: .82rem;
+}
+
+.call-footer, .call-ended {
+  display: grid;
+  gap: 11px;
+}
+
+.call-controls, .call-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.call-control, .call-actions > button {
+  min-height: 44px;
+}
+
+.call-control[aria-pressed='true'], .call-control[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.call-actions > .call-stop {
+  border-color: #e783a1;
+  color: #fff;
+  background: #983651;
+}
+
+.call-actions > .call-stop:hover:not(:disabled) {
+  border-color: #ffb8ce;
+  background: #ab3e5b;
+}
+
+.call-device-panel:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.call-device-field, .call-device-field select {
+  min-width: 0;
+}
+
+.call-ended {
+  justify-items: center;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+@media (max-width: 560px) {
+  .call-stage[data-split='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .call-stage[data-split='true'] .call-tile {
+    min-height: 145px;
+  }
+
+  .call-stage[data-split='true'] .call-self-tile {
+    min-height: 115px;
+  }
+
+  .call-local-notice {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+}

@@ -1,4 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { CallPreview } from '../calls/CallDialog.tsx'
+import { getCallParticipantId } from '../calls/call-session.ts'
+import type { CallType } from '../calls/call-session.ts'
 import { emojis, messageText } from './local-chat.ts'
 import type { Conversation, Member, Message, ThreadMessage } from './local-chat.ts'
 import { Avatar, Icon } from './visuals.tsx'
@@ -57,6 +60,9 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
   const feed = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [callType, setCallType] = useState<CallType | null>(null)
+  const callParticipantId = getCallParticipantId(conversation, myId)
+  const me = people[myId]
   const peer = people[conversation.participant_ids?.find((id) => id !== myId) ?? '']
   const byId = new Map(messages.map((message) => [message.id, message]))
   const latestId = messages.at(-1)?.id
@@ -74,6 +80,12 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
         <h1>{title}</h1>
         <p>{conversation.type === 'privee' ? presenceLabel(peer) : 'Salon de groupe'}</p>
       </div>
+      {callParticipantId && me && <div class="thread-call-actions" role="group" aria-label="Appels">
+        <button class="icon-button" type="button" aria-label="Préparer un appel audio" title="Préparer un appel audio"
+          onClick={() => setCallType('audio')}><Icon name="phone" /></button>
+        <button class="icon-button" type="button" aria-label="Préparer un appel vidéo" title="Préparer un appel vidéo"
+          onClick={() => setCallType('video')}><Icon name="camera" /></button>
+      </div>}
       <button class="icon-button details-toggle" type="button" aria-label={showDetails ? 'Masquer les détails' : 'Afficher les détails'}
         aria-expanded={showDetails} aria-controls={showDetails ? 'conversation-details' : undefined}
         onClick={onToggleDetails}><Icon name="sidebar" /></button>
@@ -172,5 +184,9 @@ export function MessageThread({ conversation, people, title, myId, messages, dra
         </button>
       </div>
     </form>
+    {callType && callParticipantId && me && <CallPreview target={{
+      type: callType, conversation_id: conversation.id,
+      participant: people[callParticipantId] ?? { id: callParticipantId, name: 'Interlocuteur', color: 'var(--accent-deep)', online: null },
+    }} me={me} onClose={() => setCallType(null)} />}
   </section>
 }
