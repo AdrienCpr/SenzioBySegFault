@@ -45,7 +45,7 @@ const reponse = await socket.timeout(5000).emitWithAck('send_message', { ... })
 | Événement | Données | Réponse `ok: true` | Règles |
 | --- | --- | --- | --- |
 | `join_room` | `{ conversation_id }` | `{ ok: true }` | Accès à la conversation (paire privée ou membre actif du groupe). Sert à recevoir `typing` pour la conversation ouverte à l'écran. |
-| `leave_room` | `{ conversation_id }` | `{ ok: true }` | Quitter le salon quand on change de conversation. `join_room` et `leave_room` d'une même connexion sont traités dans l'ordre d'envoi. |
+| `leave_room` | `{ conversation_id }` | `{ ok: true }` | Quitter le salon quand on change de conversation. `join_room`, `leave_room` et `typing` d'une même connexion sont traités dans l'ordre d'envoi. |
 | `send_message` | `{ conversation_id, id_envoi_client, texte, repond_a_id? }` | `{ ok: true, message }` | `id_envoi_client` : UUID généré par le navigateur ; un renvoi avec le même identifiant renvoie le message déjà enregistré, sans doublon, et le rediffuse (rattrape une diffusion perdue si le serveur s'est arrêté juste après l'enregistrement). `texte` : 1 à 4000 caractères, pas seulement des espaces. `repond_a_id` : message visible de la même conversation. Conversation non archivée. |
 | `typing` | `{ conversation_id, typing }` (booléen) | `{ ok: true }` | Seulement dans un salon rejoint avec `join_room`, et si l'utilisateur est toujours membre (vérifié à chaque envoi). Envoyer `true` au début de la saisie et `false` à l'envoi ou après quelques secondes sans frappe. |
 
@@ -60,8 +60,8 @@ même si l'accusé de réception s'est perdu : il retire alors la copie en atten
 
 | Événement | Données | Destinataires |
 | --- | --- | --- |
-| `new_message` | `Message` | Toutes les connexions des membres actuels de la conversation, expéditeur compris (ses autres onglets). Le client dédoublonne par `id`. |
-| `typing` | `{ conversation_id, user_id, typing }` | Les autres connexions du salon de la conversation dont l'utilisateur est encore membre (les connexions d'un membre retiré quittent le salon). `typing: false` est aussi envoyé quand une connexion se ferme. |
+| `new_message` | `Message` | Toutes les connexions des utilisateurs qui peuvent lire ce message, expéditeur compris (ses autres onglets) : mêmes droits que l'historique REST (dans un groupe, membres actifs entrés avant l'envoi). Le client dédoublonne par `id`. |
+| `typing` | `{ conversation_id, user_id, typing }` | Les autres connexions du salon de la conversation dont l'utilisateur est encore membre (les connexions d'un membre retiré quittent le salon). `typing: false` est aussi envoyé quand une connexion se ferme, avec les mêmes contrôles. |
 | `user_status` | `{ user_id, online }` | Les contacts de l'utilisateur : personnes avec qui il partage une conversation (paire privée ou groupe dont les deux sont membres actifs). `online: true` à sa première connexion, `false` à la fermeture de la dernière (plusieurs onglets = une seule présence). À la connexion, le client reçoit aussi un `user_status` pour chacun de ses contacts déjà en ligne. |
 
 ## Limites connues

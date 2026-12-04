@@ -29,6 +29,7 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
   let app: FastifyInstance;
   let baseUrl: string;
   let contactsDelay = 0;
+  let membersDelayOnce = 0;
 
   beforeAll(async () => {
     const client = await pool.connect();
@@ -41,6 +42,12 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
     const db = {
       query: async (text: string, values?: unknown[]) => {
         if (contactsDelay > 0 && text.includes('FROM adhesions moi')) await sleep(contactsDelay);
+        // Ralentit une seule fois la prochaine lecture des membres (premier typing d'une série).
+        if (membersDelayOnce > 0 && text.includes('JOIN utilisateurs u') && !text.includes('FROM messages m')) {
+          const ms = membersDelayOnce;
+          membersDelayOnce = 0;
+          await sleep(ms);
+        }
         return pool.query(text, values);
       },
       connect: () => pool.connect(),
@@ -53,6 +60,7 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
 
   afterEach(() => {
     contactsDelay = 0;
+    membersDelayOnce = 0;
     for (const socket of sockets.splice(0)) socket.disconnect();
   });
 
@@ -203,6 +211,60 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
     expect(recu(sa, 'typing')).toBe(false);
   });
 
+  it("ne rediffuse pas un ancien message à un membre entré dans le groupe après son envoi", async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    const carol = await utilisateur('Carol');
+    const groupe = await creer(alice, { type: 'groupe', titre: 'G', member_ids: [bob, carol] });
+    const [sa, sb, sc] = [await connecter(alice), await connecter(bob), await connecter(carol)];
+    const idEnvoi = crypto.randomUUID();
+    const envoyer = () => emettre(sa, 'send_message', { conversation_id: groupe.id, id_envoi_client: idEnvoi, texte: 'Avant' });
+
+    // Carol quitte le groupe, le message est envoyé, puis elle revient : il ne lui est pas visible.
+    await pool.query(`UPDATE adhesions SET sortie_le = now() WHERE conversation_id = $1 AND utilisateur_id = $2`, [groupe.id, carol]);
+    const ack = await envoyer();
+    await pool.query(
+      `UPDATE adhesions SET sortie_le = NULL, entree_le = clock_timestamp() WHERE conversation_id = $1 AND utilisateur_id = $2`,
+      [groupe.id, carol],
+    );
+    const sb0 = sb.received.length;
+    expect((await envoyer()).message.id).toBe(ack.message.id);
+    expect(await attendre(sb, 'new_message', (m) => m.id === ack.message.id && sb.received.length > sb0)).toBe(true);
+    await sleep(200);
+    expect(recu(sc, 'new_message')).toBe(false);
+  });
+
+  it("n'envoie pas le typing:false de déconnexion à un membre retiré", async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    const carol = await utilisateur('Carol');
+    const groupe = await creer(alice, { type: 'groupe', titre: 'G', member_ids: [bob, carol] });
+    const [sa, sb, sc] = [await connecter(alice), await connecter(bob), await connecter(carol)];
+    for (const s of [sa, sb, sc]) expect(await emettre(s, 'join_room', { conversation_id: groupe.id })).toEqual({ ok: true });
+
+    await pool.query(`UPDATE adhesions SET sortie_le = now() WHERE conversation_id = $1 AND utilisateur_id = $2`, [groupe.id, bob]);
+    sa.disconnect();
+    expect(await attendre(sc, 'typing', (d) => d.user_id === alice && d.typing === false)).toBe(true);
+    expect(recu(sb, 'typing')).toBe(false);
+  });
+
+  it('relaie les typing d’une connexion dans leur ordre d’envoi', async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    const conv = await creer(alice, { type: 'privee', participant_id: bob });
+    const [sa, sb] = [await connecter(alice), await connecter(bob)];
+    for (const s of [sa, sb]) await emettre(s, 'join_room', { conversation_id: conv.id });
+
+    // Le contrôle du true est ralenti : sans file d'attente, le false passerait avant lui.
+    membersDelayOnce = 300;
+    await Promise.all([
+      emettre(sb, 'typing', { conversation_id: conv.id, typing: true }),
+      emettre(sb, 'typing', { conversation_id: conv.id, typing: false }),
+    ]);
+    await sleep(100);
+    expect(sa.received.filter(([e]) => e === 'typing').map(([, d]) => d.typing)).toEqual([true, false]);
+  });
+
   it("traite join_room puis leave_room dans l'ordre d'envoi", async () => {
     const alice = await utilisateur('Alice');
     const bob = await utilisateur('Bob');
@@ -231,6 +293,20 @@ describe.skipIf(!url)('événements Socket.IO (CHAT-02)', () => {
     await sleep(50);
     await connecter(bob);
     await sleep(600);
+    expect(recu(sa, 'user_status', (d) => d.user_id === bob && !d.online)).toBe(false);
+  });
+
+  it('annonce en ligne même si le premier onglet se ferme pendant la recherche des contacts', async () => {
+    const alice = await utilisateur('Alice');
+    const bob = await utilisateur('Bob');
+    await creer(alice, { type: 'privee', participant_id: bob });
+    const sa = await connecter(alice);
+
+    contactsDelay = 300;
+    const sb1 = await connecter(bob);
+    await connecter(bob);
+    sb1.disconnect();
+    expect(await attendre(sa, 'user_status', (d) => d.user_id === bob && d.online)).toBe(true);
     expect(recu(sa, 'user_status', (d) => d.user_id === bob && !d.online)).toBe(false);
   });
 

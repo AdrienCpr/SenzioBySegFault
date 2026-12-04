@@ -74,6 +74,29 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
     }
   }
 
+  /**
+   * Relaie un indicateur de saisie aux autres connexions du salon, en relisant les droits :
+   * les connexions d'un utilisateur qui n'est plus membre quittent le salon et ne reçoivent rien.
+   * Renvoie false si l'émetteur lui-même n'est plus membre (rien n'est alors relayé).
+   */
+  async function relayTyping(conversationId: string, userId: string, fromSocketId: string, typing: boolean) {
+    const room = conversationRoom(conversationId);
+    const members = new Set(await getConversationMemberIds(db(), conversationId));
+    const sockets = await io.in(room).fetchSockets();
+    for (const other of sockets) {
+      if (!members.has(other.data.auth.user.id.toLowerCase())) other.leave(room);
+    }
+    if (!members.has(userId)) return false;
+
+    const event = { conversation_id: conversationId, user_id: userId, typing };
+    for (const other of sockets) {
+      if (other.id !== fromSocketId && members.has(other.data.auth.user.id.toLowerCase())) {
+        other.emit('typing', event);
+      }
+    }
+    return true;
+  }
+
   io.on('connection', (socket: Socket) => {
     const userId = socket.data.auth.user.id.toLowerCase();
 
@@ -116,9 +139,10 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
       });
     }
 
-    // join_room et leave_room sont traités dans l'ordre d'arrivée : sinon, lors d'un changement rapide
-    // de conversation, un leave_room confirmé pendant que join_room attend PostgreSQL serait suivi
-    // du join, et le socket resterait dans le salon quitté.
+    // join_room, leave_room et typing sont traités dans l'ordre d'arrivée pour chaque connexion,
+    // car ils attendent PostgreSQL : sinon un leave_room pourrait passer avant le join_room envoyé
+    // juste avant (socket laissé dans le salon quitté), ou un typing:false avant le true qui le
+    // précède (indicateur qui réapparaît après la fin de la saisie).
     let roomOperations: Promise<unknown> = Promise.resolve();
     function inOrder<T>(operation: () => Promise<T>): Promise<T> {
       const run = roomOperations.then(operation, operation);
@@ -174,38 +198,28 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
     on('typing', async (payload) => {
       const conversationId = uuidField(payload, 'conversation_id');
       if (typeof payload.typing !== 'boolean') throw new PayloadError('typing doit être un booléen.');
-      // Seulement dans un salon rejoint avec join_room.
-      const room = conversationRoom(conversationId);
-      if (!socket.rooms.has(room)) throw new ConversationError('not_found', 'Conversation non rejointe');
-
-      // Droits relus à chaque fois : un membre retiré du groupe depuis son join_room n'émet plus
-      // et ne reçoit plus les indicateurs, et ses connexions quittent le salon.
-      const members = new Set(await getConversationMemberIds(db(), conversationId));
-      const sockets = await io.in(room).fetchSockets();
-      for (const other of sockets) {
-        if (!members.has(other.data.auth.user.id.toLowerCase())) other.leave(room);
-      }
-      if (!members.has(userId)) throw new ConversationError('not_found', 'Conversation introuvable');
-
-      const event = { conversation_id: conversationId, user_id: userId, typing: payload.typing };
-      for (const other of sockets) {
-        if (other.id !== socket.id && members.has(other.data.auth.user.id.toLowerCase())) {
-          other.emit('typing', event);
+      const typing = payload.typing;
+      return inOrder(async () => {
+        // Seulement dans un salon rejoint avec join_room.
+        if (!socket.rooms.has(conversationRoom(conversationId))) {
+          throw new ConversationError('not_found', 'Conversation non rejointe');
         }
-      }
-      return {};
+        // Droits relus à chaque fois : un membre retiré du groupe depuis son join_room n'émet plus.
+        if (!(await relayTyping(conversationId, userId, socket.id, typing))) {
+          throw new ConversationError('not_found', 'Conversation introuvable');
+        }
+        return {};
+      });
     });
 
     // Fermeture d'un onglet en pleine saisie : les autres ne restent pas sur « en train d'écrire ».
+    // Mêmes contrôles que typing, et après les typing encore en attente de cette connexion.
     socket.on('disconnecting', () => {
-      for (const room of socket.rooms) {
-        if (room.startsWith('conversation:')) {
-          socket.to(room).emit('typing', {
-            conversation_id: room.slice('conversation:'.length),
-            user_id: userId,
-            typing: false,
-          });
-        }
+      const conversations = [...socket.rooms]
+        .filter((room) => room.startsWith('conversation:'))
+        .map((room) => room.slice('conversation:'.length));
+      for (const conversationId of conversations) {
+        inOrder(() => relayTyping(conversationId, userId, socket.id, false)).catch(logError);
       }
     });
 
@@ -219,11 +233,13 @@ export function registerSocketHandlers(io: Server, options: SocketHandlersOption
     const firstConnection = presence.connect(userId);
     getContactIds(db(), userId)
       .then((contacts) => {
-        // Socket déjà fermé pendant la requête : ne pas l'annoncer en ligne après coup.
-        if (!socket.connected || !presence.isOnline(userId)) return;
-        if (firstConnection && contacts.length > 0) {
+        // L'annonce dépend de l'état de l'utilisateur, pas de cet onglet : s'il a été fermé pendant
+        // la requête mais qu'un autre reste ouvert, l'utilisateur est toujours en ligne.
+        if (firstConnection && presence.isOnline(userId) && contacts.length > 0) {
           io.to(contacts.map(userRoom)).emit('user_status', { user_id: userId, online: true });
         }
+        // L'état des contacts, lui, ne concerne que ce socket.
+        if (!socket.connected) return;
         for (const contact of contacts) {
           if (presence.isOnline(contact)) socket.emit('user_status', { user_id: contact, online: true });
         }

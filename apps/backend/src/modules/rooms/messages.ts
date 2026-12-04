@@ -19,7 +19,7 @@ export interface SendMessageInput {
 /**
  * Enregistre un message texte. `created` vaut false quand le même `id_envoi_client` a déjà été
  * enregistré (renvoi après une coupure) : le message existant est renvoyé.
- * `recipients` : membres actuels de la conversation, à qui diffuser le message.
+ * `recipients` : utilisateurs qui peuvent voir ce message, à qui le diffuser.
  */
 export async function sendMessage(
   pool: ConnectionSource,
@@ -79,9 +79,36 @@ export async function sendMessage(
     // et après le COMMIT il ne reste qu'à diffuser (opération en mémoire, qui ne peut pas échouer).
     const message = await getMessageJson(tx, id!);
     if (!message) throw new Error(`Message ${id} introuvable juste après son enregistrement.`);
-    const recipients = await getConversationMemberIds(tx, conversationId);
+    const recipients = await getMessageRecipientIds(tx, id!);
     return { created, message, recipients };
   }, pool);
+}
+
+/**
+ * Destinataires de la diffusion d'un message : les utilisateurs qui ont le droit de le lire.
+ * Même règle que l'historique REST (`visibleMessageCondition`) : dans un groupe, seulement les
+ * membres actifs entrés avant l'envoi du message. Sans ce filtre, la rediffusion d'un ancien
+ * message (renvoi du même id_envoi_client) l'enverrait à un membre arrivé depuis.
+ */
+export async function getMessageRecipientIds(db: Queryable, messageId: string): Promise<string[]> {
+  if (!isUuid(messageId)) return [];
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT u.id
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id
+       JOIN utilisateurs u
+         ON u.etat_compte = 'actif'
+        AND (
+              (c.type = 'privee' AND u.id IN (c.participant_1_id, c.participant_2_id))
+           OR (c.type = 'groupe' AND EXISTS (
+                 SELECT 1 FROM adhesions a
+                  WHERE a.conversation_id = c.id AND a.utilisateur_id = u.id AND a.sortie_le IS NULL
+                    AND m.envoye_le >= a.entree_le))
+            )
+      WHERE m.id = $1::uuid`,
+    [messageId],
+  );
+  return rows.map((row) => row.id);
 }
 
 /**
