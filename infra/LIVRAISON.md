@@ -38,12 +38,7 @@ Configurer l’URI de redirection HTTPS du domaine APP dans l’inscription SPA 
 
 1. Fusionner INFRA-05, puis INFRA-02, et promouvoir les changements de `dev` vers `main`.
 2. Dans **Actions → CI → Run workflow**, sélectionner `main`, cocher **Appliquer Terraform sans déployer les conteneurs**, lancer le workflow et faire approuver `production`. Le résumé affiche les serveurs DNS et l’identité PostgreSQL APP.
-3. Demander la délégation du domaine vers les serveurs Cloud DNS et vérifier les enregistrements A du domaine APP et de `turn.<domaine>`. Dans Cloud SQL Studio, se connecter à la base `senzio` avec l’utilisateur administrateur PostgreSQL et attribuer les droits de migration à l’identité APP affichée dans le résumé. Remplacer `ID_DU_PROJET` dans les deux requêtes. Le mot de passe de l’administrateur PostgreSQL se configure dans la console Cloud SQL lors de la première connexion administrative.
-
-   ```sql
-   GRANT CONNECT ON DATABASE senzio TO "senzio-app@ID_DU_PROJET.iam";
-   GRANT USAGE, CREATE ON SCHEMA public TO "senzio-app@ID_DU_PROJET.iam";
-   ```
+3. Demander la délégation du domaine vers les serveurs Cloud DNS et vérifier les enregistrements A du domaine APP et de `turn.<domaine>`. Suivre ensuite la procédure [Initialiser les droits de migration](README.md#initialiser-les-droits-de-migration) avec l’identité PostgreSQL APP affichée dans le résumé du premier lancement.
 
 4. Ajouter la première version du secret TURN et remplir `TURN_SECRET_VERSION` avec le numéro retourné.
 
