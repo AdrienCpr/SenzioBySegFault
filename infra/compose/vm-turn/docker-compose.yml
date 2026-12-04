@@ -16,6 +16,5 @@ services:
       - --max-port=49259
       - --external-ip=${TURN_PUBLIC_IP}/${TURN_PRIVATE_IP}
       - --prometheus
-      - --no-cli
       - --no-tls
-      - --no-dtls
+      - --log-file=stdout

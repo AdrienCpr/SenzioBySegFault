@@ -58,6 +58,11 @@ jobs:
               - 'infra/**'
               - 'docker-compose.yml'
               - '.github/workflows/ci.yml'
+              - '.github/workflows/delivery.yml'
+              - '.github/scripts/deploy-*.sh'
+              - '.github/scripts/terraform-apply.sh'
+              - '.github/scripts/probe-turn.py'
+              - '.github/scripts/test-delivery.py'
 
   frontend:
     name: Frontend (build)
@@ -167,6 +172,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Tester les scénarios du pipeline de livraison
+        run: python3 .github/scripts/test-delivery.py -v
       - uses: hashicorp/setup-terraform@v4
       - name: terraform fmt
         run: terraform -chdir=infra/terraform fmt -check -recursive

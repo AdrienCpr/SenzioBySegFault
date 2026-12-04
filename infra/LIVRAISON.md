@@ -2,9 +2,17 @@
 
 Les PR vers `dev` et `main` exécutent la CI, dont Vitest, CodeQL, ClamAV et Trivy. Après fusion sur `main`, la CI valide aussi les applications et les configurations même si elles n'ont pas changé. Quand `GCP_DELIVERY_ENABLED` vaut `true`, le workflow construit les trois images de production et scanne ces images avec Trivy. Il les publie dans Artifact Registry, puis signe leurs digests avec cosign via l’identité GitHub Actions.
 
-Le job `production` attend une approbation. Après l’accord, il vérifie les signatures, applique le plan Terraform avec l’état GCS, puis déploie les stacks Compose via IAP et OS Login. APP exécute les migrations PostgreSQL avant de démarrer le backend. Le workflow vérifie enfin `/health` en HTTPS. Les images Senzio et les images tierces des VM sont référencées par digest.
+Le job `production` attend une approbation. Après l’accord, il vérifie les signatures et refuse les relances d’un commit qui n’est plus en tête de `main`. Il vérifie de nouveau le commit juste avant `terraform apply`, puis déploie les stacks Compose via IAP et OS Login.
+
+Les deux VM vérifient leurs images et l’accès à leur version du secret avant la bascule. APP vérifie aussi la connexion PostgreSQL via un proxy de test. Au déploiement, APP exécute les migrations avant de démarrer le backend. Le workflow compare ensuite les images actives aux digests attendus, vérifie la page d’accueil et `/health` en HTTPS, et demande une allocation UDP à TURN depuis le runner avec un identifiant temporaire dérivé sur APP. L’allocation doit renvoyer l’IP publique et un port dans la plage de relais prévue.
 
 Le worker QoS est publié et signé. Le profil Compose `qos` reste optionnel tant que le worker se termine après son message de démarrage.
+
+## Reprise après un échec
+
+Chaque VM conserve sous `/opt/senzio` les fichiers Compose par version, avec les digests et le numéro du secret. Le journal sur APP enregistre une version comme validée après les sondes. En cas d’échec après la bascule, le workflow restaure cette version sur APP et TURN. Au premier lancement, il arrête les conteneurs partiellement déployés et conserve les volumes. Si la reprise est interrompue, le prochain lancement reprend le journal avant de préparer une nouvelle bascule.
+
+Pour une rotation TURN, garder la version du secret en cours activée jusqu’à la validation du nouveau déploiement. La reprise redémarre les stacks avec leurs images et leur ancienne version du secret. Les migrations SQL déjà validées restent en base et doivent être compatibles avec la version de repli.
 
 ## Préparer le projet et GitHub
 
@@ -44,7 +52,7 @@ Configurer l’URI de redirection HTTPS du domaine APP dans l’inscription SPA 
      gcloud secrets versions add senzio-turn-hmac --data-file=- --project=ID_DU_PROJET
    ```
 
-5. Relancer **Actions → CI → Run workflow** sur `main`, cette fois avec l’option de provisionnement seul décochée, puis faire approuver `production`. Le résumé du job de publication donne les trois digests. Le job de production doit terminer avec la vérification HTTPS réussie.
+5. Relancer **Actions → CI → Run workflow** sur `main`, cette fois avec l’option de provisionnement seul décochée. Vérifier que le job `production` attend l’approbation, puis l’approuver. Comparer les digests APP affichés dans les journaux de production à ceux du résumé de publication. Les sondes HTTPS et l’allocation TURN doivent réussir.
 
 Après ce premier succès, définir la variable de dépôt `GCP_DELIVERY_ENABLED=true`. Les pushes suivants sur `main` utilisent le même parcours avec approbation. Une relance complète refait la CI et publie avec des tags propres à la tentative.
 

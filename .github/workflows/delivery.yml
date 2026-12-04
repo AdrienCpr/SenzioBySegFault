@@ -147,21 +147,17 @@ jobs:
             cosign verify --certificate-identity "$signer" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image" > /dev/null
           done
-      - name: Planifier puis appliquer Terraform
-        working-directory: infra/terraform
-        shell: bash
-        run: |
-          plan="$RUNNER_TEMP/senzio.tfplan"
-          trap 'rm -f -- "$plan"' EXIT
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=$TF_STATE_BUCKET"
-          terraform plan -input=false -lock-timeout=5m -no-color -out="$plan"
-          terraform apply -input=false -lock-timeout=5m -no-color "$plan"
-          {
-            echo '### Serveurs DNS à déléguer'
-            terraform output -json dns_name_servers | jq -r '.[] | "- " + .'
-            echo '### Identité PostgreSQL APP'
-            terraform output -json cloud_sql | jq -r '.iam_user'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@v7
+        if: '!inputs.provision_only'
+        with:
+          python-version: '3.12'
+      - name: Installer le client de test TURN
+        if: '!inputs.provision_only'
+        run: python -m pip install aioice==0.10.2
+      - name: Planifier puis appliquer Terraform sur le dernier commit de main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/terraform-apply.sh
       - name: Déployer les stacks par IAP
         if: '!inputs.provision_only'
         env:
