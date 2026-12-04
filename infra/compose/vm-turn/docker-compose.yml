@@ -4,7 +4,7 @@ name: senzio-turn
 
 services:
   coturn:
-    image: coturn/coturn:4.19.2-r0-alpine
+    image: coturn/coturn:4.19.2-r0-alpine@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
     restart: unless-stopped
     network_mode: host
     command:
@@ -14,8 +14,7 @@ services:
       - --listening-port=3478
       - --min-port=49160
       - --max-port=49259
-      - --external-ip=${TURN_PUBLIC_IP}/10.10.0.20
+      - --external-ip=${TURN_PUBLIC_IP}/${TURN_PRIVATE_IP}
       - --prometheus
-      - --no-cli
       - --no-tls
-      - --no-dtls
+      - --log-file=stdout
