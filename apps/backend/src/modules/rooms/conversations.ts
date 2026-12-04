@@ -13,7 +13,16 @@ import { getConversationAccess, getVisibleMessage, visibleMessageCondition, type
 /** Erreur métier, traduite en réponse HTTP par la route (voir entrypoints/conversations-routes.ts). */
 export class ConversationError extends Error {
   constructor(
-    readonly code: 'not_found' | 'invalid_cursor' | 'cursor_conflict' | 'invalid_participant' | 'participant_not_found',
+    readonly code:
+      | 'not_found'
+      | 'invalid_cursor'
+      | 'cursor_conflict'
+      | 'invalid_participant'
+      | 'participant_not_found'
+      | 'conversation_archived'
+      | 'invalid_message'
+      | 'invalid_reply'
+      | 'send_id_conflict',
     message: string,
   ) {
     super(message);
@@ -383,4 +392,14 @@ export async function listMessages(
   const page = rows.slice(0, params.limit).map((row) => row.message);
   if (!forward) page.reverse();
   return { items: page, has_more: rows.length > params.limit };
+}
+
+/** Un message au format `Message` du contrat (sans contrôle d'accès : à l'appelant de le vérifier). */
+export async function getMessageJson(db: Queryable, messageId: string): Promise<Record<string, unknown> | null> {
+  if (!isUuid(messageId)) return null;
+  const { rows } = await db.query<{ message: Record<string, unknown> }>(
+    `SELECT ${messageJson('m')} AS message FROM messages m WHERE m.id = $1::uuid`,
+    [messageId],
+  );
+  return rows[0]?.message ?? null;
 }

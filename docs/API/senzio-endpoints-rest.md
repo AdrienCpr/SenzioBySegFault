@@ -151,7 +151,7 @@ Légende des paramètres : **Path** = dans l'URL · **Query** = chaîne de requ�
 
 ## 4. Hors REST (pour mémoire)
 
-Ces fonctions sont portées par **Socket.IO** (jeton Entra validé à la connexion, reconnexion avec jeton valide à l'échéance). Les noms d'événements ne sont pas définis dans les documents.
+Ces fonctions sont portées par **Socket.IO** (jeton Entra validé à la connexion, reconnexion avec jeton valide à l'échéance). Les événements de messagerie et de présence sont décrits dans [senzio-socketio.md](senzio-socketio.md) (CHAT-02).
 
 - Diffusion des nouveaux messages, modifications, retraits et réactions aux membres connectés.
 - Présence courante.
