@@ -34,10 +34,11 @@ resource "google_service_account" "vm" {
 resource "google_compute_instance" "vm" {
   for_each = local.vms
 
-  name         = "senzio-${each.key}"
-  machine_type = each.value.machine_type
-  zone         = var.zone
-  tags         = ["senzio-${each.key}"]
+  name                      = "senzio-${each.key}"
+  machine_type              = each.value.machine_type
+  zone                      = var.zone
+  tags                      = ["senzio-${each.key}"]
+  allow_stopping_for_update = true
 
   boot_disk {
     initialize_params {

@@ -60,7 +60,7 @@ resource "google_artifact_registry_repository_iam_member" "app_pull" {
   count = var.delivery_service_account == null ? 0 : 1
 
   project    = var.project_id
-  location   = "europe-west9"
+  location   = var.region
   repository = "senzio"
   role       = "roles/artifactregistry.reader"
   member     = google_service_account.vm["app"].member

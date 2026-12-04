@@ -34,6 +34,7 @@ GitHub Actions vérifie le format et la validité des fichiers sur les PR. Pour 
 | Secret Manager | APP et TURN ont chacun leur compte de service. Les deux peuvent lire le secret HMAC commun. APP peut aussi recevoir l’accès à des secrets supplémentaires déclarés par leur nom. |
 | DNS | Zone publique pour `segfault.isen.fedyna.fr`. Le domaine principal pointe vers APP. `turn.segfault.isen.fedyna.fr` pointe vers TURN. Le TTL est de 900 s. |
 | SSH d’exploitation | IAP autorise le tunnel TCP 22 sur les deux VM. OS Login donne les droits Linux via les identités Google de l’équipe. Les comptes d’exploitation ont aussi un accès en lecture aux ressources Compute du projet pour que `gcloud` trouve les VM. |
+| Artifact Registry | Le bootstrap de livraison crée le registre `senzio` à Paris. Terraform donne au compte APP un droit de lecture sur ce dépôt dans la région `region`. La région Terraform et celle du registre doivent correspondre. |
 
 | Source | Destination | Ports autorisés |
 |---|---|---|
@@ -95,6 +96,8 @@ terraform -chdir=infra/terraform show senzio.tfplan
 
 Lis d’abord les lignes qui créent les VM et la base. Retrouve `db-f1-micro`, `ipv4_enabled = false` et les quatre règles de pare-feu. Dans un projet neuf, le plan doit prévoir des créations. Si l’ancien squelette a déjà créé le VPC avec un état local, sauvegarde cet état et remplace la commande d’initialisation par `terraform -chdir=infra/terraform init -migrate-state -backend-config="bucket=$STATE_BUCKET"` pour que Terraform garde la trace des ressources existantes.
 
+Pour vérifier que le gabarit Cloud SQL est proposé dans la région du projet, consulte `gcloud sql tiers list --project="$PROJECT_ID" --filter='tier=db-f1-micro'`. L’API GCP valide la combinaison du gabarit, de la version PostgreSQL et de la région à la création. [Catalogue des gabarits Cloud SQL](https://docs.cloud.google.com/sdk/gcloud/reference/sql/tiers/list)
+
 Quand le projet, les ressources et leur coût te conviennent, exécute le plan enregistré.
 
 ```bash
@@ -108,8 +111,34 @@ Le dernier `plan` doit indiquer qu’il n’y a plus de changement après stabil
 ## 4. Vérifier et raccorder les services
 
 - **SSH.** Vérifie la connexion aux deux VM avec `gcloud compute ssh senzio-app --zone=europe-west9-a --tunnel-through-iap`, puis avec `senzio-turn`. Utilise le compte renseigné dans `operator_members`.
-- **Cloud SQL.** Dans la console, vérifie l’IP privée, la sauvegarde et le PITR. La sortie Terraform `cloud_sql` fournit `CLOUDSQL_INSTANCE`, `DB_NAME` et `DB_USER` pour Compose APP. L’identité IAM permet de se connecter. Les migrations devront attribuer les droits PostgreSQL sur les schémas et tables utilisés par l’application. [Droits PostgreSQL pour les identités IAM](https://docs.cloud.google.com/sql/docs/postgres/add-manage-iam-users)
+- **Cloud SQL.** Dans la console, vérifie l’IP privée, la sauvegarde et le PITR. La sortie Terraform `cloud_sql` donne le nom de connexion, la base et le rôle IAM attendus par Compose APP. Initialise les droits SQL de ce rôle avant le premier démarrage du backend.
 - **DNS.** Transmets la sortie `dns_name_servers` à l’administrateur de la zone parente pour déléguer `segfault.isen.fedyna.fr`. Fais vérifier les enregistrements existants sous ce nom avant la délégation. Ensuite, `dig +short segfault.isen.fedyna.fr A` et `dig +short turn.segfault.isen.fedyna.fr A` doivent correspondre à la sortie `vm_addresses`. [Délégation d’une zone Cloud DNS](https://docs.cloud.google.com/dns/docs/dns-overview#delegated_subzone)
 - **Secret TURN.** Terraform crée le secret et les droits. Ajoute la première valeur au moment du déploiement, puis fournis la même version au backend et à coturn. Par exemple, `openssl rand -hex 32 | tr -d '\n' | gcloud secrets versions add senzio-turn-hmac --data-file=- --project="$PROJECT_ID"` génère et transfère la valeur sans l’inscrire dans Terraform.
 
-Les dossiers [Compose APP](compose/vm-app) et [Compose TURN](compose/vm-turn) décrivent les conteneurs. Une fois les VM créées, leur installation et le démarrage des stacks se font au déploiement. Les réservations d’IP et les disques peuvent continuer à consommer du crédit quand les VM sont arrêtées. Pour retirer un environnement d’essai, commence par relire `terraform -chdir=infra/terraform plan -destroy`. Cloud SQL est protégé contre la suppression. Pour supprimer intentionnellement l’instance, il faut d’abord sauvegarder les données, appliquer `sql_deletion_protection = false`, puis relire le plan de suppression. Le bucket d’état reste géré séparément.
+### Initialiser les droits de migration
+
+Fais cette opération une fois après le premier `terraform apply` et avant le premier lancement de Compose. Pour le parcours GitHub Actions, coche **Appliquer Terraform sans déployer les conteneurs** au premier lancement. L’authentification IAM permet à APP de se connecter, et les privilèges PostgreSQL déterminent ce qu’APP peut créer. Depuis PostgreSQL 15, créer des objets dans `public` exige un privilège explicite pour ce rôle. [Droits PostgreSQL pour les identités IAM](https://docs.cloud.google.com/sql/docs/postgres/add-manage-iam-users) · [Changement de droits dans PostgreSQL 15](https://www.postgresql.org/docs/release/15.0/)
+
+1. Initialise le mot de passe de `postgres` avec un compte habilité à administrer Cloud SQL. Remplace `ID_DU_PROJET` par l’identifiant GCP.
+
+   ```bash
+   gcloud sql users set-password postgres --instance=senzio-db \
+     --project=ID_DU_PROJET --prompt-for-password
+   ```
+
+2. Dans **Cloud SQL → senzio-db → Cloud SQL Studio**, connecte-toi à la base `senzio` avec l’utilisateur `postgres` et son mot de passe. Le compte Google qui ouvre Studio doit disposer du rôle **Cloud SQL Studio User**. [Connexion à Cloud SQL Studio](https://docs.cloud.google.com/sql/docs/postgres/manage-data-using-studio)
+
+3. Exécute les deux commandes ci-dessous. Remplace `senzio-app@ID_DU_PROJET.iam` par la valeur exacte `iam_user` de la sortie Terraform `cloud_sql` ou du résumé GitHub Actions. Garde les guillemets autour du rôle.
+
+   ```sql
+   GRANT CONNECT ON DATABASE senzio TO "senzio-app@ID_DU_PROJET.iam";
+   GRANT USAGE, CREATE ON SCHEMA public TO "senzio-app@ID_DU_PROJET.iam";
+   ```
+
+Au déploiement complet, le backend utilise son identité IAM pour créer les tables et appliquer les migrations.
+
+### Exploiter les VM
+
+Les dossiers [Compose APP](compose/vm-app) et [Compose TURN](compose/vm-turn) décrivent les conteneurs. Le workflow fournit à TURN son IP privée depuis la sortie Terraform `vm_addresses`. Terraform peut arrêter et redémarrer les VM pour appliquer un changement de taille.
+
+Les réservations d’IP et les disques peuvent continuer à consommer du crédit quand les VM sont arrêtées. Pour retirer un environnement d’essai, commence par relire `terraform -chdir=infra/terraform plan -destroy`. Cloud SQL est protégé contre la suppression. Pour supprimer intentionnellement l’instance, il faut d’abord sauvegarder les données, appliquer `sql_deletion_protection = false`, puis relire le plan de suppression. Le bucket d’état reste géré séparément.
