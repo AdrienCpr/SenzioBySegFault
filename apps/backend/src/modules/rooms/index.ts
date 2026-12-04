@@ -13,3 +13,14 @@ export {
   type GroupRole,
   type VisibleMessage,
 } from './access.js';
+export {
+  ConversationError,
+  createConversation,
+  getConversation,
+  listConversations,
+  listMessages,
+  type ConversationJson,
+  type CreateConversationInput,
+  type ListConversationsParams,
+  type ListMessagesParams,
+} from './conversations.js';

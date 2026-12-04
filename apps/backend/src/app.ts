@@ -1,8 +1,14 @@
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
-import { registerRestAuth, registerSocketAuth, AuthError, type Authenticate } from './entrypoints/index.js';
-import { closePool } from './shared/index.js';
+import {
+  AuthError,
+  conversationRoutes,
+  registerRestAuth,
+  registerSocketAuth,
+  type Authenticate,
+} from './entrypoints/index.js';
+import { closePool, type ConnectionSource } from './shared/index.js';
 
 export interface AppOptions {
   /** Vérifie le jeton et renvoie le contexte utilisateur. Par défaut : tout est refusé (401). */
@@ -14,6 +20,8 @@ export interface AppOptions {
    * et non à celle du proxy. Valeur de l'option `trustProxy` de Fastify (true, ou adresses / CIDR des proxys).
    */
   trustProxy?: boolean | string;
+  /** Pool PostgreSQL des routes métier. Par défaut le pool partagé (DATABASE_URL). */
+  db?: ConnectionSource;
 }
 
 declare module 'fastify' {
@@ -44,6 +52,13 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
 
   // app.after() : on attend que le plugin soit chargé pour disposer de createRateLimit().
   app.after(() => registerRestAuth(app, authenticate, app.createRateLimit()));
+
+  // Routes métier, enregistrées après le hook d'authentification : request.auth est toujours défini.
+  app.register(conversationRoutes, {
+    prefix: '/api/v1',
+    currentUserId: (request) => request.auth.user.id,
+    db: options.db,
+  });
 
   const io = new Server(app.server);
   registerSocketAuth(io, authenticate);

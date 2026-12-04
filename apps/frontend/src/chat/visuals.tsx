@@ -29,6 +29,12 @@ const paths = {
   check: <path d="m5 12 4 4L19 6" />,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v6l4 2" /></>,
   hash: <path d="M5 9h15M4 15h15M10 3 7 21m10-18-3 18" />,
+  phone: <path d="m7 3 3 5-2.5 2a13 13 0 0 0 6.5 6.5l2-2.5 5 3v2a2 2 0 0 1-2.3 2A19 19 0 0 1 3 5.3 2 2 0 0 1 5 3Z" />,
+  phoneOff: <path d="M3 16v-3a2 2 0 0 1 .8-1.6 14 14 0 0 1 16.4 0 2 2 0 0 1 .8 1.6v3h-5v-3a10 10 0 0 0-8 0v3Z" />,
+  camera: <path d="M15 9l5.5-3v12L15 15M5 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" />,
+  cameraOff: <path d="m3 3 18 18M15 9l5.5-3v9m-6 2.5a2 2 0 0 1-1.5.5H5a2 2 0 0 1-2-2V8a2 2 0 0 1 .5-1.3M8 6h5a2 2 0 0 1 2 2v3" />,
+  mic: <><rect x="9" y="2" width="6" height="13" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6" /></>,
+  micOff: <path d="m3 3 18 18m-6-10V5a3 3 0 0 0-5.8-1M9 10v2a3 3 0 0 0 4 2.8M5 10v2a7 7 0 0 0 12 4.9m2-4.9v-2m-7 9v3m-3 0h6" />,
 }
 
 export type IconName = keyof typeof paths
