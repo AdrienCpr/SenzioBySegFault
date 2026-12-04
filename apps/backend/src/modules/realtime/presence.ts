@@ -1,8 +1,7 @@
 // [CHAT-02] Présence : qui a au moins une connexion Socket.IO ouverte.
 //
 // Compteur en mémoire, par utilisateur (plusieurs onglets ou appareils = plusieurs connexions).
-// Il suffit tant que le backend tourne en un seul processus (une VM APP). Avec plusieurs instances,
-// il faudra partager cet état (ex. Redis, déjà prévu pour l'adaptateur Socket.IO).
+// Le backend tourne en un seul processus (une VM APP, sans Redis) : un compteur en mémoire suffit.
 
 export class PresenceTracker {
   private readonly connections = new Map<string, number>();

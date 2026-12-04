@@ -63,8 +63,9 @@ const reponse = await socket.timeout(5000).emitWithAck('send_message', { ... })
 
 ## Limites connues
 
-- La présence est comptée en mémoire : elle suppose un seul processus backend (une VM APP). Avec plusieurs
-  instances, il faudra partager cet état et brancher l'adaptateur Redis de Socket.IO.
+- La présence est comptée en mémoire du processus backend. C'est suffisant car l'architecture prévoit un seul
+  backend (une VM APP, sans Redis) : un redémarrage du backend remet la présence à zéro, puis les clients se
+  reconnectent et la reconstruisent.
 - `typing` vérifie l'accès au moment de `join_room` : une personne retirée d'un groupe reçoit encore les
   indicateurs de saisie jusqu'à ce qu'elle quitte le salon ou se reconnecte. Les messages, eux, suivent
   toujours les membres actuels.
